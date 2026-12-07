@@ -48,8 +48,9 @@ overflow: visible;
 }
 </style>
 <style type="text/css" data-origin="pandoc">
+html { -webkit-text-size-adjust: 100%; }
 pre > code.sourceCode { white-space: pre; position: relative; }
-pre > code.sourceCode > span { line-height: 1.25; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
 pre > code.sourceCode > span:empty { height: 1.2em; }
 .sourceCode { overflow: visible; }
 code.sourceCode > span { color: inherit; text-decoration: inherit; }
@@ -350,6 +351,16 @@ contribute to GHG emissions and how they can be managed to reduce these
 emissions effectively. To support this research, this R package offers a
 variety of useful tools designed to facilitate the analysis of data
 related to GHG flux and production in aquatic environments.</p>
+<p>This vignette is organized into four parts: <strong>GHG flux
+calculation</strong>, covering static-chamber flux measurements from raw
+analyser output through to a final flux estimate; <strong>NEM
+calculation</strong>, covering dissolved oxygen (DO) logger data and the
+resulting gross primary production (GPP), ecosystem respiration (ER),
+and net ecosystem metabolism (NEM); <strong>Statistical
+analysis</strong>, a set of helpers for descriptive statistics, outlier
+detection, normality testing, and group comparisons; and
+<strong>Visualization</strong>, plotting wrappers and colour palettes
+built on a shared theme.</p>
 </div>
 <div id="ghg-flux-calculation" class="section level1">
 <h1>GHG flux calculation</h1>
@@ -358,8 +369,9 @@ including eddy covariance (EC), the boundary layer method (BLM), and the
 static chamber method. This study provides R functions specifically
 designed to analyze data from GHG flux measurements using the static
 chamber method with a portable gas analyzer.</p>
-<div id="load-and-process-the-raw-data-file" class="section level2">
-<h2>Load and process the raw data file</h2>
+<div id="load-and-process-the-raw-data-file-tidy_ghg_analyzer" class="section level2">
+<h2>Load and process the raw data file —
+<code>tidy_ghg_analyzer()</code></h2>
 <p>First, we need to obtain necessary parameters from the raw data
 downloaded from the portable gas analyzer. We will remove unnecessary
 rows and columns and extract the GHG concentrations along with the
@@ -374,10 +386,14 @@ Gas Analyzer (M-GGA-918).</p>
 <span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a>ghg_data_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;ch4.xlsx&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>, <span class="at">mustWork =</span> T)</span>
 <span id="cb1-4"><a href="#cb1-4" tabindex="-1"></a>ch4 <span class="ot">&lt;-</span> <span class="fu">tidy_ghg_analyzer</span>(ghg_data_path, <span class="st">&quot;ch4&quot;</span>)</span>
 <span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a>ch4[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), ]</span></code></pre></div>
-<pre><code>##         DATE     TIME      CO2      CH4           date_time
-## 1 2023/03/11 07:31:59 799.9406 2999.952 2023-03-11 07:31:59
-## 2 2023/03/11 07:32:00 770.1415 2995.596 2023-03-11 07:32:00
-## 3 2023/03/11 07:32:01 771.6826 2993.581 2023-03-11 07:32:01</code></pre>
+<pre><code>##         DATE     TIME      H2O      CO2      CH4           date_time CO2_unit
+## 1 2023/03/11 07:31:59 19106.40 799.9406 2999.952 2023-03-11 07:31:59      ppm
+## 2 2023/03/11 07:32:00 19104.75 770.1415 2995.596 2023-03-11 07:32:00      ppm
+## 3 2023/03/11 07:32:01 19102.84 771.6826 2993.581 2023-03-11 07:32:01      ppm
+##   CH4_unit H2O_unit CH4_prec CO2_prec
+## 1      ppb      ppm      0.6      3.5
+## 2      ppb      ppm      0.6      3.5
+## 3      ppb      ppm      0.6      3.5</code></pre>
 <p>Sometimes, the date and time recorded by the analyzer do not match
 the actual date and time we recorded in situ. Therefore, we need to
 convert the <code>date_time</code> column from the previous step to
@@ -386,18 +402,19 @@ align with the real-life time, if there are any discrepancies:</p>
 <span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a><span class="co"># 15 minutes and 30 seconds faster than real time</span></span>
 <span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>ch4 <span class="ot">&lt;-</span> <span class="fu">convert_time</span>(ch4, <span class="at">min =</span> <span class="sc">-</span><span class="dv">15</span>, <span class="at">sec =</span> <span class="dv">30</span>)</span>
 <span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>ch4[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), <span class="fu">c</span>(<span class="dv">5</span><span class="sc">:</span><span class="dv">6</span>)]</span></code></pre></div>
-<pre><code>##             date_time       real_datetime
-## 1 2023-03-11 07:31:59 2023-03-11 07:17:29
-## 2 2023-03-11 07:32:00 2023-03-11 07:17:30
-## 3 2023-03-11 07:32:01 2023-03-11 07:17:31</code></pre>
+<pre><code>##        CH4           date_time
+## 1 2999.952 2023-03-11 07:31:59
+## 2 2995.596 2023-03-11 07:32:00
+## 3 2993.581 2023-03-11 07:32:01</code></pre>
 </div>
-<div id="calculate-the-slope" class="section level2">
-<h2>Calculate the slope</h2>
+<div id="calculate-the-slope-calculate_regression" class="section level2">
+<h2>Calculate the slope — <code>calculate_regression()</code></h2>
 <p>We first need to obtain the slope from the linear regression of GHG
 concentration changes over time within the chamber to calculate the
-flux. This can be done by defining the measurement time interval, either
-from a reference file (see Method 1 below) or directly in R (see Method
-2 below).</p>
+flux. This can be done by defining the measurement time interval from a
+reference file (see Method 1 below), directly in R (see Method 2 below),
+or from a compact inline string via <code>make_reference()</code> (see
+Method 3 below).</p>
 <div id="method-1-load-from-excel" class="section level3">
 <h3>Method 1: Load from excel</h3>
 <p>In Excel, enter the date and time when the GHG flux measurement
@@ -413,108 +430,445 @@ date and time information is formatted in ISO 8601 as
 ## 1 2023-03-11 00:00:00 1900-01-01 07:32:00 2023-03-11 07:32:00 S1    1337    
 ## 2 2023-03-11 00:00:00 1900-01-01 08:32:00 2023-03-11 08:32:00 S2    1337    
 ## 3 2023-03-11 00:00:00 1900-01-01 09:32:00 2023-03-11 09:32:00 S3    1337</code></pre>
-<p>Now, we can perform multiple simple linear regressions on the GHG
-concentrations, separated by the <code>date_time</code> value in the
-<code>ref</code> data, using <code>calculate_regression()</code>. The
-reference file must contain a <code>date_time</code> column (measurement
-start times), a <code>site</code> column, and an <code>analyzer</code>
-column (the analyzer identifier, e.g. <code>&quot;1337&quot;</code>). The
-measurement duration, referred to as <code>duration_minutes</code>, is
-set to a default of 7 minutes, and the number of rows used for the
-regression, also denoted as <code>num_rows</code>, defaults to 300 rows
-(which is equivalent to 5 minutes). These values can be modified if
-desired.</p>
-<p>When the measurement duration (specified by
-<code>duration_minutes</code>) exceeds the data used for regression
-(specified by <code>num_rows</code>), this function automatically
-selects the rows with the highest R<span class="math inline">\(^2\)</span> within the defined interval.</p>
-<p>In the output tibble, <code>start_time</code> and
-<code>end_time</code> indicate the time range of the data used for the
-regression. <code>slope</code> represents the slope, and
-<code>r_square</code> denotes the R<span class="math inline">\(^2\)</span> value of the regression.
-<code>reference_time</code> is the start time of the measurement from
-the input. <code>site</code> and <code>analyzer</code> are carried over
-from the reference file.</p>
-<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="fu">calculate_regression</span>(ch4, ref, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
-<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a>                     <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>,</span>
-<span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a>                     <span class="at">duration_minutes =</span> <span class="dv">7</span>, <span class="at">num_rows =</span> <span class="dv">300</span>)</span></code></pre></div>
-<pre><code>## # A tibble: 3 × 7
-##   start_time        end_time   slope r_square reference_time      site  analyzer
-##   &lt;chr&gt;             &lt;chr&gt;      &lt;dbl&gt;    &lt;dbl&gt; &lt;dttm&gt;              &lt;chr&gt; &lt;chr&gt;   
-## 1 2023/03/11 07:33… 2023/03… -0.0406    0.671 2023-03-11 07:32:00 S1    1337    
-## 2 2023/03/11 08:32… 2023/03… -0.207     0.671 2023-03-11 08:32:00 S2    1337    
-## 3 2023/03/11 09:34… 2023/03…  0.104     0.444 2023-03-11 09:32:00 S3    1337</code></pre>
+<p>Now, we can perform regressions on the GHG concentrations using
+<code>calculate_regression()</code>. The data frame passed to its
+<code>reference_df</code> argument — here, <code>ref</code> — must
+contain a <code>date_time</code> column (measurement start times) and a
+<code>site</code> column; the argument names
+<code>reference_time = &quot;date_time&quot;</code> and <code>site = &quot;site&quot;</code>
+are the defaults. With <code>analyzer_code</code>
+(e.g. <code>&quot;1337&quot;</code>) only the rows whose <code>analyzer</code>
+column contains that text are used; the default
+<code>analyzer_code = NULL</code> uses all rows and needs no
+<code>analyzer</code> column.</p>
+</div>
+<div id="window-type" class="section level3">
+<h3>Window type</h3>
+<p>Two window modes are available via <code>window_type</code>:</p>
+<ul>
+<li><strong><code>&quot;sliding&quot;</code></strong>: moves a fixed-length
+sub-window (default <code>num_rows = 300</code> rows ≈ 5 min) across the
+full measurement period and keeps the position with the highest R².
+Useful when the exact measurement start is uncertain.</li>
+<li><strong><code>&quot;fixed&quot;</code></strong> (default): fits a single
+window of <code>duration_minutes</code> starting at
+<code>start_offset_s</code> seconds after the reference time. More
+reproducible — all gases are evaluated over the same interval. The first
+30 s of chamber deployment — the “dead band” — are mechanically
+disturbed; skipping them with <code>start_offset_s = 30</code> is
+recommended.</li>
+</ul>
+<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="co"># Sliding window: best 5-min sub-window within 7-min period</span></span>
+<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a><span class="fu">calculate_regression</span>(ch4, ref, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
+<span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a>                     <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>, <span class="at">window_type =</span> <span class="st">&quot;sliding&quot;</span>,</span>
+<span id="cb7-4"><a href="#cb7-4" tabindex="-1"></a>                     <span class="at">duration_minutes =</span> <span class="dv">7</span>, <span class="at">num_rows =</span> <span class="dv">300</span>)</span></code></pre></div>
+<pre><code>## # A tibble: 3 × 23
+##   start_time          end_time            n_obs data_ratio h2o_start start_conc
+##   &lt;dttm&gt;              &lt;dttm&gt;              &lt;int&gt;      &lt;dbl&gt;     &lt;dbl&gt;      &lt;dbl&gt;
+## 1 2023-03-11 07:33:42 2023-03-11 07:38:41   300       1.00    16249.      2537.
+## 2 2023-03-11 08:32:00 2023-03-11 08:36:59   300       1.00    20240.      2221.
+## 3 2023-03-11 09:34:01 2023-03-11 09:39:00   300       1.00    19218.      2115.
+## # ℹ 17 more variables: slope &lt;dbl&gt;, slope_se &lt;dbl&gt;, slope_unit &lt;chr&gt;,
+## #   r_square &lt;dbl&gt;, rmse &lt;dbl&gt;, correlation &lt;dbl&gt;, b_param &lt;dbl&gt;,
+## #   fit_used &lt;chr&gt;, g_factor &lt;dbl&gt;, flag &lt;chr&gt;, below_mdf &lt;lgl&gt;,
+## #   deadband &lt;dbl&gt;, cutoff &lt;dbl&gt;, n_candidates &lt;int&gt;, reference_time &lt;dttm&gt;,
+## #   site &lt;chr&gt;, analyzer &lt;chr&gt;</code></pre>
+<div class="sourceCode" id="cb9"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a><span class="co"># Fixed window: regress from t+30 s to t+7 min (skips dead band)</span></span>
+<span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a><span class="fu">calculate_regression</span>(ch4, ref, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
+<span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a>                     <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>,</span>
+<span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a>                     <span class="at">window_type =</span> <span class="st">&quot;fixed&quot;</span>, <span class="at">start_offset_s =</span> <span class="dv">30</span>)</span></code></pre></div>
+<pre><code>## # A tibble: 3 × 23
+##   start_time          end_time            n_obs data_ratio h2o_start start_conc
+##   &lt;dttm&gt;              &lt;dttm&gt;              &lt;int&gt;      &lt;dbl&gt;     &lt;dbl&gt;      &lt;dbl&gt;
+## 1 2023-03-11 07:32:30 2023-03-11 07:39:30   421       1.00    16249.      2537.
+## 2 2023-03-11 08:32:30 2023-03-11 08:39:30   421       1.00    20240.      2221.
+## 3 2023-03-11 09:32:30 2023-03-11 09:39:30   421       1.00    19218.      2115.
+## # ℹ 17 more variables: slope &lt;dbl&gt;, slope_se &lt;dbl&gt;, slope_unit &lt;chr&gt;,
+## #   r_square &lt;dbl&gt;, rmse &lt;dbl&gt;, correlation &lt;dbl&gt;, b_param &lt;dbl&gt;,
+## #   fit_used &lt;chr&gt;, g_factor &lt;dbl&gt;, flag &lt;chr&gt;, below_mdf &lt;lgl&gt;,
+## #   deadband &lt;dbl&gt;, cutoff &lt;dbl&gt;, n_candidates &lt;int&gt;, reference_time &lt;dttm&gt;,
+## #   site &lt;chr&gt;, analyzer &lt;chr&gt;</code></pre>
+</div>
+<div id="per-row-window-overrides" class="section level3">
+<h3>Per-row window overrides</h3>
+<p>When <code>reference_df</code> contains a
+<code>duration_minutes</code> and/or <code>start_offset_s</code> column,
+a non-<code>NA</code> value in that column overrides the global
+parameter for that specific measurement. Rows without the column, or
+with <code>NA</code>, fall back to the global value. This is useful when
+individual closures have different deployment lengths or when one
+measurement needs a longer dead-band skip.</p>
+</div>
+<div id="model-selection" class="section level3">
+<h3>Model selection</h3>
+<p>The <code>fit_type</code> parameter controls the regression
+model:</p>
+<ul>
+<li><strong><code>&quot;linear&quot;</code></strong> (default): ordinary
+least-squares slope. Valid when concentration change is small relative
+to ambient.</li>
+<li><strong><code>&quot;quadratic&quot;</code></strong>: second-order polynomial;
+the reported slope is the initial rate at t = 0 (the coefficient of
+<em>t</em>).</li>
+<li><strong><code>&quot;exp_tz&quot;</code></strong> /
+<strong><code>&quot;exp_zhao18&quot;</code></strong>: exponential models with a
+linear term (Zhao et al. 2018); the <code>exp_tz</code> slope is
+evaluated at <code>t_zero</code>, the <code>exp_zhao18</code> slope at
+its fitted t0.</li>
+<li><strong><code>&quot;exp_hm&quot;</code></strong>: the Hutchinson-Mosier
+exponential without the linear term, for comparison; its slope is
+evaluated at <code>t_zero</code>, and <code>&quot;auto&quot;</code> never chooses
+it.</li>
+<li><strong><code>&quot;auto&quot;</code></strong>: tries linear → quadratic →
+exp_tz in sequence, accepting a more complex model only when its AICc is
+lower (Kutzbach et al. 2007), a quadratic only when it levels off rather
+than accelerates (Levy et al. 2011), and an exponential only when its
+curvature parameter <em>b</em> does not exceed κ<sub>max</sub> (Hüppi et
+al. 2018). The model chosen for each measurement is recorded in the
+<code>fit_used</code> output column.</li>
+</ul>
+<p>When <code>fit_type = &quot;auto&quot;</code> or
+<code>window_type = &quot;pareto&quot;</code>, analyser precision comes from
+<code>instrument_precision</code> (see Quality flags below) or, if that
+is not supplied, from the
+<code>CH4_prec</code>/<code>CO2_prec</code>/<code>N2O_prec</code> column
+that <code>tidy_ghg_analyzer()</code> adds to LI-COR data (values from
+the built-in <code>analyzer_precision</code> dataset). Other data need
+<code>instrument_precision</code>.</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="co"># Auto model selection with fixed window and 30-s dead-band skip</span></span>
+<span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a><span class="fu">calculate_regression</span>(ch4, ref, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
+<span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a>                     <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>,</span>
+<span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a>                     <span class="at">fit_type =</span> <span class="st">&quot;auto&quot;</span>,</span>
+<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a>                     <span class="at">window_type =</span> <span class="st">&quot;fixed&quot;</span>, <span class="at">start_offset_s =</span> <span class="dv">30</span>)</span></code></pre></div>
+<pre><code>## # A tibble: 3 × 23
+##   start_time          end_time            n_obs data_ratio h2o_start start_conc
+##   &lt;dttm&gt;              &lt;dttm&gt;              &lt;int&gt;      &lt;dbl&gt;     &lt;dbl&gt;      &lt;dbl&gt;
+## 1 2023-03-11 07:32:30 2023-03-11 07:39:30   421       1.00    16249.      2537.
+## 2 2023-03-11 08:32:30 2023-03-11 08:39:30   421       1.00    20240.      2221.
+## 3 2023-03-11 09:32:30 2023-03-11 09:39:30   421       1.00    19218.      2115.
+## # ℹ 17 more variables: slope &lt;dbl&gt;, slope_se &lt;dbl&gt;, slope_unit &lt;chr&gt;,
+## #   r_square &lt;dbl&gt;, rmse &lt;dbl&gt;, correlation &lt;dbl&gt;, b_param &lt;dbl&gt;,
+## #   fit_used &lt;chr&gt;, g_factor &lt;dbl&gt;, flag &lt;chr&gt;, below_mdf &lt;lgl&gt;,
+## #   deadband &lt;dbl&gt;, cutoff &lt;dbl&gt;, n_candidates &lt;int&gt;, reference_time &lt;dttm&gt;,
+## #   site &lt;chr&gt;, analyzer &lt;chr&gt;</code></pre>
+</div>
+<div id="quality-flags" class="section level3">
+<h3>Quality flags</h3>
+<p>Each measurement receives a <code>flag</code> in the output:</p>
+<table>
+<colgroup>
+<col width="50%" />
+<col width="50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Flag</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>ok</code></td>
+<td>R² ≥ threshold and correlation ≥ threshold</td>
+</tr>
+<tr class="even">
+<td><code>discard</code></td>
+<td>Detectable trend but poor fit (R² below threshold)</td>
+</tr>
+<tr class="odd">
+<td><code>zero</code></td>
+<td>No detectable trend (correlation below threshold). A slope below the
+detection limit keeps its flag and gets <code>below_mdf = TRUE</code>
+(see <code>instrument_precision</code> below)</td>
+</tr>
+<tr class="even">
+<td><code>no_data</code></td>
+<td>Insufficient data in the window</td>
+</tr>
+</tbody>
+</table>
+<p>The flag is a label only: <code>calculate_regression()</code> keeps
+the fitted slope for every flag, and nothing is dropped or set to zero.
+For a <code>zero</code> or <code>discard</code> closure, look at the fit
+(<code>plot_ghg_flux()</code>) and decide how to treat its slope. For
+CH4 closures with <code>bubble_detection = TRUE</code>,
+<code>flag</code> describes the diffusion fit only and is
+<code>NA</code> when there is no diffusion line; use
+<code>ch4_flag</code>, <code>review_needed</code> and
+<code>ch4_decision</code> there (see below).</p>
+<p>Two optional parameters add to the quality control:</p>
+<ul>
+<li><strong><code>instrument_precision</code></strong>: analyser
+precision in the unit of the gas column (ppm for CO2, ppb for LI-COR CH4
+and N2O). Slopes whose absolute value falls below
+<code>precision / (window_duration_s * sqrt(n_obs))</code> get
+<code>below_mdf = TRUE</code> (Maier et al. 2022, Eq. 4); their
+<code>flag</code> does not change. Also used by
+<code>fit_type = &quot;auto&quot;</code> to compute κ<sub>max</sub> per
+measurement.</li>
+<li><strong><code>g_factor_threshold</code></strong>: when
+<code>fit_type = &quot;auto&quot;</code> selects a nonlinear model, the g-factor
+(chosen slope / linear baseline slope) is computed and recorded in the
+<code>g_factor</code> output column. If
+<code>abs(g_factor) &gt; g_factor_threshold</code>, the flag is
+overridden to <code>&quot;discard&quot;</code> (Gaudard et al. 2025). Default
+<code>NULL</code> (disabled).</li>
+</ul>
 </div>
 <div id="method-2-type-directly-in-r" class="section level3">
 <h3>Method 2: Type directly in R</h3>
 <p>The reference information can also be constructed directly in R as a
 data frame.</p>
-<div class="sourceCode" id="cb9"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a>ref_direct <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
-<span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a>  <span class="at">date_time =</span> <span class="fu">as.POSIXct</span>(<span class="st">&quot;2023-03-11 07:32:00&quot;</span>, <span class="at">tz =</span> <span class="st">&quot;Asia/Taipei&quot;</span>),</span>
-<span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a>  <span class="at">site =</span> <span class="st">&quot;S1&quot;</span>,</span>
-<span id="cb9-4"><a href="#cb9-4" tabindex="-1"></a>  <span class="at">analyzer =</span> <span class="st">&quot;1337&quot;</span></span>
-<span id="cb9-5"><a href="#cb9-5" tabindex="-1"></a>)</span>
-<span id="cb9-6"><a href="#cb9-6" tabindex="-1"></a><span class="fu">calculate_regression</span>(ch4, ref_direct, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
-<span id="cb9-7"><a href="#cb9-7" tabindex="-1"></a>                     <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>)</span></code></pre></div>
-<pre><code>## # A tibble: 1 × 7
-##   start_time        end_time   slope r_square reference_time      site  analyzer
-##   &lt;chr&gt;             &lt;chr&gt;      &lt;dbl&gt;    &lt;dbl&gt; &lt;dttm&gt;              &lt;chr&gt; &lt;chr&gt;   
-## 1 2023/03/11 07:33… 2023/03… -0.0406    0.671 2023-03-11 07:32:00 S1    1337</code></pre>
+<div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a>ref_direct <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a>  <span class="at">date_time =</span> <span class="fu">as.POSIXct</span>(<span class="st">&quot;2023-03-11 07:32:00&quot;</span>, <span class="at">tz =</span> <span class="st">&quot;Asia/Taipei&quot;</span>),</span>
+<span id="cb13-3"><a href="#cb13-3" tabindex="-1"></a>  <span class="at">site =</span> <span class="st">&quot;S1&quot;</span>,</span>
+<span id="cb13-4"><a href="#cb13-4" tabindex="-1"></a>  <span class="at">analyzer =</span> <span class="st">&quot;1337&quot;</span></span>
+<span id="cb13-5"><a href="#cb13-5" tabindex="-1"></a>)</span>
+<span id="cb13-6"><a href="#cb13-6" tabindex="-1"></a><span class="fu">calculate_regression</span>(ch4, ref_direct, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
+<span id="cb13-7"><a href="#cb13-7" tabindex="-1"></a>                     <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>)</span></code></pre></div>
+<pre><code>## # A tibble: 1 × 23
+##   start_time          end_time            n_obs data_ratio h2o_start start_conc
+##   &lt;dttm&gt;              &lt;dttm&gt;              &lt;int&gt;      &lt;dbl&gt;     &lt;dbl&gt;      &lt;dbl&gt;
+## 1 2023-03-11 07:32:00 2023-03-11 07:39:00   421       1.00    16249.      2537.
+## # ℹ 17 more variables: slope &lt;dbl&gt;, slope_se &lt;dbl&gt;, slope_unit &lt;chr&gt;,
+## #   r_square &lt;dbl&gt;, rmse &lt;dbl&gt;, correlation &lt;dbl&gt;, b_param &lt;dbl&gt;,
+## #   fit_used &lt;chr&gt;, g_factor &lt;dbl&gt;, flag &lt;chr&gt;, below_mdf &lt;lgl&gt;,
+## #   deadband &lt;dbl&gt;, cutoff &lt;dbl&gt;, n_candidates &lt;int&gt;, reference_time &lt;dttm&gt;,
+## #   site &lt;chr&gt;, analyzer &lt;chr&gt;</code></pre>
+<div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a><span class="co"># The same with the defaults (all rows of ref_direct)</span></span>
+<span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a><span class="fu">calculate_regression</span>(ch4, ref_direct, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>)</span></code></pre></div>
+<pre><code>## # A tibble: 1 × 23
+##   start_time          end_time            n_obs data_ratio h2o_start start_conc
+##   &lt;dttm&gt;              &lt;dttm&gt;              &lt;int&gt;      &lt;dbl&gt;     &lt;dbl&gt;      &lt;dbl&gt;
+## 1 2023-03-11 07:32:00 2023-03-11 07:39:00   421       1.00    16249.      2537.
+## # ℹ 17 more variables: slope &lt;dbl&gt;, slope_se &lt;dbl&gt;, slope_unit &lt;chr&gt;,
+## #   r_square &lt;dbl&gt;, rmse &lt;dbl&gt;, correlation &lt;dbl&gt;, b_param &lt;dbl&gt;,
+## #   fit_used &lt;chr&gt;, g_factor &lt;dbl&gt;, flag &lt;chr&gt;, below_mdf &lt;lgl&gt;,
+## #   deadband &lt;dbl&gt;, cutoff &lt;dbl&gt;, n_candidates &lt;int&gt;, reference_time &lt;dttm&gt;,
+## #   site &lt;chr&gt;, analyzer &lt;chr&gt;</code></pre>
+<p>Each row gives the readings its fit used as <code>start_time</code>
+and <code>end_time</code> (date-times in Asia/Taipei), for example to
+average chamber temperature over the same window with
+<code>dplyr::between()</code>.</p>
+<p>To fit several gases, call the function once per gas and bind the
+rows:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" tabindex="-1"></a>slopes <span class="ot">&lt;-</span> purrr<span class="sc">::</span><span class="fu">map_dfr</span>(<span class="fu">c</span>(<span class="st">&quot;CH4&quot;</span>, <span class="st">&quot;CO2&quot;</span>), \(g)</span>
+<span id="cb17-2"><a href="#cb17-2" tabindex="-1"></a>  <span class="fu">calculate_regression</span>(ch4, ref_direct, <span class="at">ghg =</span> g) <span class="sc">|&gt;</span> dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">gas =</span> g))</span>
+<span id="cb17-3"><a href="#cb17-3" tabindex="-1"></a>slopes[, <span class="fu">c</span>(<span class="st">&quot;gas&quot;</span>, <span class="st">&quot;slope&quot;</span>, <span class="st">&quot;slope_unit&quot;</span>, <span class="st">&quot;flag&quot;</span>)]</span></code></pre></div>
+<pre><code>## # A tibble: 2 × 4
+##   gas     slope slope_unit flag   
+##   &lt;chr&gt;   &lt;dbl&gt; &lt;chr&gt;      &lt;chr&gt;  
+## 1 CH4   -0.0669 ppb s-1    discard
+## 2 CO2    1.09   ppm s-1    discard</code></pre>
+</div>
+<div id="method-3-using-make_reference" class="section level3">
+<h3>Method 3: Using <code>make_reference()</code></h3>
+<p><code>make_reference()</code> builds a <code>reference_df</code> from
+a compact multiline string — one closure per line, whitespace-separated:
+<code>time  site  analyzer  [dur=N]  [off=N]</code>. This avoids
+maintaining a separate Excel file for small campaigns or ad-hoc
+measurements.</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a><span class="fu">make_reference</span>(</span>
+<span id="cb19-2"><a href="#cb19-2" tabindex="-1"></a>  <span class="at">date =</span> <span class="st">&quot;2023-03-11&quot;</span>,</span>
+<span id="cb19-3"><a href="#cb19-3" tabindex="-1"></a>  <span class="at">measurements =</span> <span class="st">&quot;</span></span>
+<span id="cb19-4"><a href="#cb19-4" tabindex="-1"></a><span class="st">    07:32:00  S1  1337</span></span>
+<span id="cb19-5"><a href="#cb19-5" tabindex="-1"></a><span class="st">    07:45:00  S2  1337</span></span>
+<span id="cb19-6"><a href="#cb19-6" tabindex="-1"></a><span class="st">  &quot;</span></span>
+<span id="cb19-7"><a href="#cb19-7" tabindex="-1"></a>)</span></code></pre></div>
+<pre><code>## # A tibble: 2 × 3
+##   site  date_time           analyzer
+##   &lt;chr&gt; &lt;dttm&gt;              &lt;chr&gt;   
+## 1 S1    2023-03-11 07:32:00 1337    
+## 2 S2    2023-03-11 07:45:00 1337</code></pre>
+<p>Per-row window overrides use <code>dur=</code> and <code>off=</code>
+tokens. Rows without an override simply omit the token.</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" tabindex="-1"></a><span class="fu">make_reference</span>(</span>
+<span id="cb21-2"><a href="#cb21-2" tabindex="-1"></a>  <span class="at">date =</span> <span class="st">&quot;2023-03-11&quot;</span>,</span>
+<span id="cb21-3"><a href="#cb21-3" tabindex="-1"></a>  <span class="at">measurements =</span> <span class="st">&quot;</span></span>
+<span id="cb21-4"><a href="#cb21-4" tabindex="-1"></a><span class="st">    07:32:00  S1  1337  dur=3.5</span></span>
+<span id="cb21-5"><a href="#cb21-5" tabindex="-1"></a><span class="st">    07:45:00  S2  1337  dur=2.0  off=45</span></span>
+<span id="cb21-6"><a href="#cb21-6" tabindex="-1"></a><span class="st">    08:00:00  S3  1337</span></span>
+<span id="cb21-7"><a href="#cb21-7" tabindex="-1"></a><span class="st">  &quot;</span></span>
+<span id="cb21-8"><a href="#cb21-8" tabindex="-1"></a>)</span></code></pre></div>
+<pre><code>## # A tibble: 3 × 5
+##   site  date_time           analyzer duration_minutes start_offset_s
+##   &lt;chr&gt; &lt;dttm&gt;              &lt;chr&gt;               &lt;dbl&gt;          &lt;dbl&gt;
+## 1 S1    2023-03-11 07:32:00 1337                  3.5             NA
+## 2 S2    2023-03-11 07:45:00 1337                  2               45
+## 3 S3    2023-03-11 08:00:00 1337                 NA               NA</code></pre>
+<p>When <code>output</code> is specified, the tibble is also written to
+<code>.xlsx</code>:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" tabindex="-1"></a><span class="fu">make_reference</span>(</span>
+<span id="cb23-2"><a href="#cb23-2" tabindex="-1"></a>  <span class="at">date =</span> <span class="st">&quot;2023-03-11&quot;</span>,</span>
+<span id="cb23-3"><a href="#cb23-3" tabindex="-1"></a>  <span class="at">measurements =</span> <span class="st">&quot;</span></span>
+<span id="cb23-4"><a href="#cb23-4" tabindex="-1"></a><span class="st">    07:32:00  S1  1337</span></span>
+<span id="cb23-5"><a href="#cb23-5" tabindex="-1"></a><span class="st">    07:45:00  S2  1337</span></span>
+<span id="cb23-6"><a href="#cb23-6" tabindex="-1"></a><span class="st">  &quot;</span>,</span>
+<span id="cb23-7"><a href="#cb23-7" tabindex="-1"></a>  <span class="at">output =</span> <span class="st">&quot;reference.xlsx&quot;</span></span>
+<span id="cb23-8"><a href="#cb23-8" tabindex="-1"></a>)</span></code></pre></div>
 </div>
 </div>
-<div id="calculate-the-flux" class="section level2">
-<h2>Calculate the flux</h2>
+<div id="calculate-the-flux-calculate_ghg_flux" class="section level2">
+<h2>Calculate the flux — <code>calculate_ghg_flux()</code></h2>
 <p>The equation we used to calculate the GHG flux was derived from Yong
-et al. (2024):</p>
+et al. (2024), with terms for air pressure and water vapour as in goFlux
+(Rheault et al. 2024):</p>
 <p><span class="math display">\[
-F = \frac{(S \times V \times c)}{R \times T \times A}
+F = \frac{S \times V \times P \times (1 - x_{H_2O}) \times c}{R \times T
+\times A}
 \]</span></p>
 <p>where S is the slope obtained from the linear regression of GHG
-concentration changes over time (ppm s<span class="math inline">\(^{-1}\)</span>), V is the chamber volume (liters),
-c is the conversion factor from seconds to hours, R is the ideal gas
-constant (0.082 L atm K<span class="math inline">\(^{−1}\)</span>
-mol<span class="math inline">\(^{−1}\)</span>), T is the temperature
-inside the chamber (kelvin), and A is the surface area of the chamber
-(m<span class="math inline">\(^2\)</span>).</p>
+concentration changes over time (ppm s<span class="math inline">\(^{-1}\)</span>; ppb slopes such as LI-COR CH4 and
+N2O are divided by 1000, using the <code>slope_unit</code> column that
+<code>calculate_regression()</code> takes from
+<code>tidy_ghg_analyzer()</code> data, or <code>conc_unit = &quot;ppb&quot;</code>
+when there is no such column), V is the chamber volume (liters), P is
+the air pressure (atm), <span class="math inline">\(x_{H_2O}\)</span> is
+the water vapour mole fraction (mol mol<span class="math inline">\(^{-1}\)</span>), c is the conversion factor from
+seconds to hours, R is the ideal gas constant (0.082 L atm K<span class="math inline">\(^{−1}\)</span> mol<span class="math inline">\(^{−1}\)</span>), T is the temperature inside the
+chamber (kelvin), and A is the surface area of the chamber (m<span class="math inline">\(^2\)</span>).</p>
 <p>Therefore, the function <code>calculate_ghg_flux()</code> requires a
 dataframe with columns for the slope, area, volume, and temperature.
 Note that the units of the parameters must match those described above,
-resulting in a flux with units of mmol m<span class="math inline">\(^{-2}\)</span> d<span class="math inline">\(^{-1}\)</span>.</p>
-<div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a>results_ch4 <span class="ot">&lt;-</span> <span class="fu">calculate_regression</span>(ch4, ref_direct, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
-<span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a>                                    <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>)</span>
-<span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a>flux_ch4 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
-<span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a>    <span class="at">slope =</span> results_ch4<span class="sc">$</span>slope,</span>
-<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a>    <span class="at">area =</span> <span class="dv">1</span>, <span class="co"># in square meter</span></span>
-<span id="cb11-6"><a href="#cb11-6" tabindex="-1"></a>    <span class="at">volume =</span> <span class="dv">1</span>, <span class="co"># in litre</span></span>
-<span id="cb11-7"><a href="#cb11-7" tabindex="-1"></a>    <span class="at">temp =</span> <span class="dv">1</span>) <span class="co"># in celcius</span></span>
-<span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a><span class="fu">calculate_ghg_flux</span>(flux_ch4)</span></code></pre></div>
-<pre><code>##                                       slope area volume temp         flux
-## seq_along(selected_data[[ghg]]) -0.04058922    1      1    1 -0.006499966
-##                                         unit
-## seq_along(selected_data[[ghg]]) mmol m-2 d-1</code></pre>
+resulting in a flux with units of mmol m<span class="math inline">\(^{-2}\)</span> h<span class="math inline">\(^{-1}\)</span>.</p>
+<p>Pressure and water vapour are optional: name a column with air
+pressure in kPa in <code>pressure</code> and one with water vapour in
+ppm in <code>h2o</code> (for example <code>h2o_start</code> from
+<code>calculate_regression()</code>), and the function converts them.
+Without them, P is 1 atm and the air is treated as dry.</p>
+<div class="sourceCode" id="cb24"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" tabindex="-1"></a>results_ch4 <span class="ot">&lt;-</span> <span class="fu">calculate_regression</span>(ch4, ref_direct, <span class="at">ghg =</span> <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>,</span>
+<span id="cb24-2"><a href="#cb24-2" tabindex="-1"></a>                                    <span class="at">site =</span> <span class="st">&quot;site&quot;</span>, <span class="at">analyzer_code =</span> <span class="st">&quot;1337&quot;</span>)</span>
+<span id="cb24-3"><a href="#cb24-3" tabindex="-1"></a><span class="co"># The flux is calculated for every row; check `flag` (and `ch4_flag`) before using it</span></span>
+<span id="cb24-4"><a href="#cb24-4" tabindex="-1"></a>flux_ch4 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb24-5"><a href="#cb24-5" tabindex="-1"></a>    <span class="at">slope      =</span> results_ch4<span class="sc">$</span>slope,</span>
+<span id="cb24-6"><a href="#cb24-6" tabindex="-1"></a>    <span class="at">slope_unit =</span> results_ch4<span class="sc">$</span>slope_unit, <span class="co"># &quot;ppb s-1&quot;: LI-COR CH4, read by calculate_ghg_flux()</span></span>
+<span id="cb24-7"><a href="#cb24-7" tabindex="-1"></a>    <span class="at">area       =</span> <span class="dv">1</span>, <span class="co"># in square meter</span></span>
+<span id="cb24-8"><a href="#cb24-8" tabindex="-1"></a>    <span class="at">volume     =</span> <span class="dv">1</span>, <span class="co"># in litre</span></span>
+<span id="cb24-9"><a href="#cb24-9" tabindex="-1"></a>    <span class="at">temp       =</span> <span class="dv">1</span>) <span class="co"># in celsius</span></span>
+<span id="cb24-10"><a href="#cb24-10" tabindex="-1"></a><span class="fu">calculate_ghg_flux</span>(flux_ch4)</span></code></pre></div>
+<pre><code>##         slope slope_unit area volume temp          flux         unit
+## 1 -0.06691677    ppb s-1    1      1    1 -1.070862e-05 mmol m-2 h-1</code></pre>
+<div id="separating-ch4-diffusion-and-ebullition" class="section level3">
+<h3>Separating CH4 diffusion and ebullition</h3>
+<p>With <code>bubble_detection = TRUE</code>,
+<code>calculate_regression()</code> splits each CH4 closure into total,
+diffusive and ebullitive slopes following the automated method of
+Minaudo et al. (2026, <em>Limnology and Oceanography: Methods</em> 24,
+e70054, pp. 3-4), with its code archive (Minaudo 2026, Zenodo, <a href="doi:10.5281/zenodo.18710431" class="uri">doi:10.5281/zenodo.18710431</a>). The split runs on the
+readings of each closure’s final window. For a closure with a bubble,
+<code>slope</code> becomes the total slope (the regression slope is kept
+in <code>slope_regression</code>); without a bubble, <code>slope</code>
+stays the regression slope. <code>calculate_ghg_flux()</code> then turns
+<code>slope</code>, <code>slope_diffusion</code> and
+<code>slope_ebullition</code> into <code>flux</code>,
+<code>flux_diffusion</code> and <code>flux_ebullition</code>. Settings
+that are still being checked with the author are in
+<code>ch4_options</code>; see <code>?calculate_regression</code>.</p>
+<div class="sourceCode" id="cb26"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb26-1"><a href="#cb26-1" tabindex="-1"></a>t0 <span class="ot">&lt;-</span> <span class="fu">as.POSIXct</span>(<span class="st">&quot;2024-01-01 08:00:00&quot;</span>, <span class="at">tz =</span> <span class="st">&quot;Asia/Taipei&quot;</span>)</span>
+<span id="cb26-2"><a href="#cb26-2" tabindex="-1"></a>sec <span class="ot">&lt;-</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">299</span></span>
+<span id="cb26-3"><a href="#cb26-3" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb26-4"><a href="#cb26-4" tabindex="-1"></a><span class="co"># 0.1 ppb/s diffusion and one 50 ppb bubble at 100 s, in ppm</span></span>
+<span id="cb26-5"><a href="#cb26-5" tabindex="-1"></a>readings <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">real_datetime =</span> t0 <span class="sc">+</span> sec,</span>
+<span id="cb26-6"><a href="#cb26-6" tabindex="-1"></a>                       <span class="at">CH4 =</span> (<span class="dv">2000</span> <span class="sc">+</span> <span class="fl">0.1</span> <span class="sc">*</span> sec <span class="sc">+</span> <span class="fu">ifelse</span>(sec <span class="sc">&gt;=</span> <span class="dv">100</span>, <span class="dv">50</span>, <span class="dv">0</span>) <span class="sc">+</span> <span class="fu">rnorm</span>(<span class="dv">300</span>, <span class="dv">0</span>, <span class="fl">0.3</span>)) <span class="sc">/</span> <span class="dv">1000</span>)</span>
+<span id="cb26-7"><a href="#cb26-7" tabindex="-1"></a>ref <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">date_time =</span> t0, <span class="at">site =</span> <span class="st">&quot;P1&quot;</span>, <span class="at">analyzer =</span> <span class="st">&quot;LI-7810&quot;</span>)</span>
+<span id="cb26-8"><a href="#cb26-8" tabindex="-1"></a>reg <span class="ot">&lt;-</span> <span class="fu">calculate_regression</span>(readings, ref, <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>, <span class="at">site =</span> <span class="st">&quot;site&quot;</span>,</span>
+<span id="cb26-9"><a href="#cb26-9" tabindex="-1"></a>                            <span class="at">analyzer_code =</span> <span class="st">&quot;LI-7810&quot;</span>, <span class="at">window_type =</span> <span class="st">&quot;fixed&quot;</span>,</span>
+<span id="cb26-10"><a href="#cb26-10" tabindex="-1"></a>                            <span class="at">duration_minutes =</span> <span class="dv">299</span> <span class="sc">/</span> <span class="dv">60</span>, <span class="at">bubble_detection =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb26-11"><a href="#cb26-11" tabindex="-1"></a>res <span class="ot">&lt;-</span> <span class="fu">calculate_ghg_flux</span>(<span class="fu">cbind</span>(reg, <span class="at">area =</span> <span class="dv">1</span>, <span class="at">volume =</span> <span class="dv">1</span>, <span class="at">temp =</span> <span class="dv">25</span>))</span>
+<span id="cb26-12"><a href="#cb26-12" tabindex="-1"></a>res[, <span class="fu">c</span>(<span class="st">&quot;slope&quot;</span>, <span class="st">&quot;slope_regression&quot;</span>, <span class="st">&quot;slope_diffusion&quot;</span>, <span class="st">&quot;slope_ebullition&quot;</span>, <span class="st">&quot;flux&quot;</span>,</span>
+<span id="cb26-13"><a href="#cb26-13" tabindex="-1"></a>        <span class="st">&quot;flux_diffusion&quot;</span>, <span class="st">&quot;flux_ebullition&quot;</span>, <span class="st">&quot;ch4_flag&quot;</span>)]</span></code></pre></div>
+<pre><code>##          slope slope_regression slope_diffusion slope_ebullition         flux
+## 1 0.0002675825     0.0003221316    0.0001005183     0.0001670642 3.937401e-05
+##   flux_diffusion flux_ebullition ch4_flag
+## 1   1.479098e-05    2.458303e-05       ok</code></pre>
+<p><code>ch4_flag</code> labels closures to look at by eye (for example
+<code>&quot;ebullition &lt; diffusion + SE&quot;</code>, or
+<code>&quot;diffusion after first bubble&quot;</code> when the diffusion segment
+starts after a bubble); the labels never change the values. For closures
+with a bubble, <code>slope</code> is the total, while
+<code>r_square</code>, <code>correlation</code> and <code>flag</code>
+describe the linear diffusion fit (the R² and correlation tests are for
+a straight line, not for the two-point total).
+<code>review_needed</code> is <code>TRUE</code> for every closure whose
+<code>ch4_flag</code> is not <code>&quot;ok&quot;</code> or a
+<code>&quot;no bubble&quot;</code> label; what to do with those closures is left
+to you. Bubble detection needs <code>window_type = &quot;fixed&quot;</code> (the
+default).</p>
+<p>After looking at the closures with <code>review_needed = TRUE</code>,
+record one decision per closure (<code>accept</code>, <code>total</code>
+for total only, <code>not_bubble</code> to use the regression fit,
+<code>discard</code>) and apply them with
+<code>apply_ch4_review()</code>; closures still needing review are
+marked <code>&quot;unreviewed&quot;</code>, and <code>calculate_ghg_flux()</code>
+warns with their number (the flux is still calculated):</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" tabindex="-1"></a>dec <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">site =</span> <span class="st">&quot;P1&quot;</span>, <span class="at">reference_time =</span> <span class="fu">format</span>(t0, <span class="st">&quot;%Y-%m-%d %H:%M:%S&quot;</span>), <span class="at">decision =</span> <span class="st">&quot;accept&quot;</span>)</span>
+<span id="cb28-2"><a href="#cb28-2" tabindex="-1"></a><span class="fu">apply_ch4_review</span>(reg, dec)[, <span class="fu">c</span>(<span class="st">&quot;slope&quot;</span>, <span class="st">&quot;slope_diffusion&quot;</span>, <span class="st">&quot;ch4_flag&quot;</span>, <span class="st">&quot;ch4_decision&quot;</span>)]</span></code></pre></div>
+<pre><code>## # A tibble: 1 × 4
+##      slope slope_diffusion ch4_flag ch4_decision
+##      &lt;dbl&gt;           &lt;dbl&gt; &lt;chr&gt;    &lt;chr&gt;       
+## 1 0.000268        0.000101 ok       accept</code></pre>
+<p>Three settings from FluxSeparator (Sø et al. 2024, <em>Journal of
+Geophysical Research: Biogeosciences</em> 129, e2024JG008035) are off by
+default: <code>min_rise</code> (a bubble must raise CH4 by more than
+this, in the unit of the concentration column; FluxSeparator uses 1
+ppm), <code>bubble_pad</code> (seconds added around each bubble before
+the diffusion search; FluxSeparator uses 30 readings at 1 Hz) and
+<code>min_diffusion_s</code> (shortest diffusion segment, default 20 s).
+Both bubble settings act after the early-bubble rule.</p>
+<div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a>reg2 <span class="ot">&lt;-</span> <span class="fu">calculate_regression</span>(readings, ref, <span class="st">&quot;CH4&quot;</span>, <span class="at">reference_time =</span> <span class="st">&quot;date_time&quot;</span>, <span class="at">site =</span> <span class="st">&quot;site&quot;</span>,</span>
+<span id="cb30-2"><a href="#cb30-2" tabindex="-1"></a>                             <span class="at">analyzer_code =</span> <span class="st">&quot;LI-7810&quot;</span>, <span class="at">window_type =</span> <span class="st">&quot;fixed&quot;</span>,</span>
+<span id="cb30-3"><a href="#cb30-3" tabindex="-1"></a>                             <span class="at">duration_minutes =</span> <span class="dv">299</span> <span class="sc">/</span> <span class="dv">60</span>, <span class="at">bubble_detection =</span> <span class="cn">TRUE</span>,</span>
+<span id="cb30-4"><a href="#cb30-4" tabindex="-1"></a>                             <span class="at">ch4_options =</span> <span class="fu">list</span>(<span class="at">min_rise =</span> <span class="fl">0.1</span>))  <span class="co"># the 50 ppb step is now no bubble</span></span>
+<span id="cb30-5"><a href="#cb30-5" tabindex="-1"></a>reg2[, <span class="fu">c</span>(<span class="st">&quot;slope&quot;</span>, <span class="st">&quot;slope_diffusion&quot;</span>, <span class="st">&quot;slope_ebullition&quot;</span>, <span class="st">&quot;ch4_flag&quot;</span>)]</span></code></pre></div>
+<pre><code>## # A tibble: 1 × 4
+##      slope slope_diffusion slope_ebullition ch4_flag                    
+##      &lt;dbl&gt;           &lt;dbl&gt;            &lt;dbl&gt; &lt;chr&gt;                       
+## 1 0.000322        0.000322                0 no bubble: rises &lt;= min_rise</code></pre>
+</div>
+<div id="from-readings-to-a-flux-in-the-unit-you-need" class="section level3">
+<h3>From readings to a flux in the unit you need</h3>
+<p>The steps above in one chain: regression with bubble detection, one
+review decision, flux, unit conversion.</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" tabindex="-1"></a>rev <span class="ot">&lt;-</span> <span class="fu">apply_ch4_review</span>(reg, dec)</span>
+<span id="cb32-2"><a href="#cb32-2" tabindex="-1"></a>flux <span class="ot">&lt;-</span> <span class="fu">calculate_ghg_flux</span>(<span class="fu">cbind</span>(rev, <span class="at">area =</span> <span class="dv">1</span>, <span class="at">volume =</span> <span class="dv">1</span>, <span class="at">temp =</span> <span class="dv">25</span>))  <span class="co"># mmol m-2 h-1</span></span>
+<span id="cb32-3"><a href="#cb32-3" tabindex="-1"></a>flux<span class="sc">$</span>flux_mg <span class="ot">&lt;-</span> <span class="fu">convert_ghg_unit</span>(flux<span class="sc">$</span>flux, <span class="at">ghg =</span> <span class="st">&quot;ch4&quot;</span>, <span class="at">mass =</span> <span class="st">&quot;mmol&quot;</span>, <span class="at">to_mass =</span> <span class="st">&quot;mg&quot;</span>)</span>
+<span id="cb32-4"><a href="#cb32-4" tabindex="-1"></a>flux[, <span class="fu">c</span>(<span class="st">&quot;ch4_decision&quot;</span>, <span class="st">&quot;flux&quot;</span>, <span class="st">&quot;flux_diffusion&quot;</span>, <span class="st">&quot;flux_ebullition&quot;</span>, <span class="st">&quot;flux_mg&quot;</span>)]</span></code></pre></div>
+<pre><code>##   ch4_decision         flux flux_diffusion flux_ebullition      flux_mg
+## 1       accept 3.937401e-05   1.479098e-05    2.458303e-05 0.0006316773</code></pre>
+</div>
 </div>
 <div id="additional-ghg-tools" class="section level2">
 <h2>Additional GHG tools</h2>
 <div id="convert_ghg_unit" class="section level3">
 <h3><code>convert_ghg_unit()</code></h3>
-<p><code>convert_ghg_unit()</code> converts a GHG flux value to µg m⁻²
-h⁻¹. The input can be a plain number or a character string containing
-embedded numbers (e.g., a mean ± SD string); each number in the string
-is converted individually.</p>
-<div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a><span class="co"># Numeric input: 97 mg CH4 m-2 h-1 → µg m-2 h-1</span></span>
-<span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a><span class="fu">convert_ghg_unit</span>(<span class="dv">97</span>, <span class="at">ghg =</span> <span class="st">&quot;ch4&quot;</span>, <span class="at">mass =</span> <span class="st">&quot;mg&quot;</span>, <span class="at">area =</span> <span class="st">&quot;m2&quot;</span>, <span class="at">time =</span> <span class="st">&quot;hr&quot;</span>)</span></code></pre></div>
-<pre><code>## $value
-## [1] &quot;97000&quot;
-## 
-## $unit
-## [1] &quot;µg m⁻² h⁻¹&quot;</code></pre>
-<div class="sourceCode" id="cb15"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" tabindex="-1"></a><span class="co"># Character string input: each number is converted individually</span></span>
-<span id="cb15-2"><a href="#cb15-2" tabindex="-1"></a><span class="fu">convert_ghg_unit</span>(<span class="st">&quot;0.002 ± 0.003&quot;</span>, <span class="at">ghg =</span> <span class="st">&quot;ch4&quot;</span>, <span class="at">mass =</span> <span class="st">&quot;mmol&quot;</span>, <span class="at">area =</span> <span class="st">&quot;m2&quot;</span>, <span class="at">time =</span> <span class="st">&quot;hr&quot;</span>)</span></code></pre></div>
-<pre><code>## $value
-## [1] &quot;32.08 ± 48.12&quot;
-## 
-## $unit
-## [1] &quot;µg m⁻² h⁻¹&quot;</code></pre>
+<p><code>convert_ghg_unit()</code> converts a GHG flux value between any
+supported flux units. The default output is µg m⁻² h⁻¹, but the target
+unit is fully configurable via <code>to_mass</code>,
+<code>to_area</code>, and <code>to_time</code>. The function is
+vectorized over numeric columns and works directly inside
+<code>dplyr::mutate()</code>.</p>
+<ul>
+<li><strong>Numeric input</strong> (scalar or vector): returns a numeric
+value/vector.</li>
+<li><strong>Character string input</strong> (e.g., mean ± SD notation):
+converts each embedded number in-place and returns the modified string.
+Works in <code>dplyr::mutate()</code> for character columns.</li>
+<li><strong><code>NA</code> input</strong>: returns <code>NA</code>
+without error.</li>
+</ul>
+<div class="sourceCode" id="cb34"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb34-1"><a href="#cb34-1" tabindex="-1"></a><span class="co"># Numeric input: 97 mg CH4 m-2 h-1 → µg m-2 h-1 (default target)</span></span>
+<span id="cb34-2"><a href="#cb34-2" tabindex="-1"></a><span class="fu">convert_ghg_unit</span>(<span class="dv">97</span>, <span class="at">ghg =</span> <span class="st">&quot;ch4&quot;</span>, <span class="at">mass =</span> <span class="st">&quot;mg&quot;</span>, <span class="at">area =</span> <span class="st">&quot;m2&quot;</span>, <span class="at">time =</span> <span class="st">&quot;hr&quot;</span>)</span></code></pre></div>
+<pre><code>## [1] 97000</code></pre>
+<div class="sourceCode" id="cb36"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb36-1"><a href="#cb36-1" tabindex="-1"></a><span class="co"># Numeric vector: works directly in dplyr::mutate()</span></span>
+<span id="cb36-2"><a href="#cb36-2" tabindex="-1"></a><span class="fu">convert_ghg_unit</span>(<span class="fu">c</span>(<span class="fl">1.2</span>, <span class="fl">0.8</span>, <span class="cn">NA</span>), <span class="at">ghg =</span> <span class="st">&quot;ch4&quot;</span>, <span class="at">mass =</span> <span class="st">&quot;µmol&quot;</span>, <span class="at">area =</span> <span class="st">&quot;m2&quot;</span>, <span class="at">time =</span> <span class="st">&quot;hr&quot;</span>)</span></code></pre></div>
+<pre><code>## [1] 19.2516 12.8344      NA</code></pre>
+<div class="sourceCode" id="cb38"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb38-1"><a href="#cb38-1" tabindex="-1"></a><span class="co"># Custom target unit: µmol m-2 h-1 → mmol m-2 d-1</span></span>
+<span id="cb38-2"><a href="#cb38-2" tabindex="-1"></a><span class="fu">convert_ghg_unit</span>(<span class="dv">97</span>, <span class="at">ghg =</span> <span class="st">&quot;ch4&quot;</span>, <span class="at">mass =</span> <span class="st">&quot;µmol&quot;</span>, <span class="at">area =</span> <span class="st">&quot;m2&quot;</span>, <span class="at">time =</span> <span class="st">&quot;hr&quot;</span>,</span>
+<span id="cb38-3"><a href="#cb38-3" tabindex="-1"></a>                 <span class="at">to_mass =</span> <span class="st">&quot;mmol&quot;</span>, <span class="at">to_area =</span> <span class="st">&quot;m2&quot;</span>, <span class="at">to_time =</span> <span class="st">&quot;day&quot;</span>)</span></code></pre></div>
+<pre><code>## [1] 2.328</code></pre>
+<div class="sourceCode" id="cb40"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb40-1"><a href="#cb40-1" tabindex="-1"></a><span class="co"># Character string input: each number is converted individually, string is preserved</span></span>
+<span id="cb40-2"><a href="#cb40-2" tabindex="-1"></a><span class="fu">convert_ghg_unit</span>(<span class="st">&quot;0.002 ± 0.003&quot;</span>, <span class="at">ghg =</span> <span class="st">&quot;ch4&quot;</span>, <span class="at">mass =</span> <span class="st">&quot;mmol&quot;</span>, <span class="at">area =</span> <span class="st">&quot;m2&quot;</span>, <span class="at">time =</span> <span class="st">&quot;hr&quot;</span>)</span></code></pre></div>
+<pre><code>## [1] &quot;32.086 ± 48.129&quot;</code></pre>
 </div>
 <div id="calculate_mdf" class="section level3">
 <h3><code>calculate_MDF()</code></h3>
@@ -522,16 +876,16 @@ is converted individually.</p>
 (MDF) for a static chamber system. This is useful for evaluating whether
 a gas analyser is precise enough to detect fluxes at the expected
 magnitude of the study site.</p>
-<div class="sourceCode" id="cb17"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" tabindex="-1"></a><span class="fu">calculate_MDF</span>(</span>
-<span id="cb17-2"><a href="#cb17-2" tabindex="-1"></a>  <span class="at">precision_ppm     =</span> <span class="dv">1</span>,</span>
-<span id="cb17-3"><a href="#cb17-3" tabindex="-1"></a>  <span class="at">closure_time_s    =</span> <span class="dv">300</span>,</span>
-<span id="cb17-4"><a href="#cb17-4" tabindex="-1"></a>  <span class="at">data_point_n      =</span> <span class="dv">300</span>,</span>
-<span id="cb17-5"><a href="#cb17-5" tabindex="-1"></a>  <span class="at">chamber_volume_m3 =</span> <span class="fl">0.0064</span>,</span>
-<span id="cb17-6"><a href="#cb17-6" tabindex="-1"></a>  <span class="at">temperature_C     =</span> <span class="dv">25</span>,</span>
-<span id="cb17-7"><a href="#cb17-7" tabindex="-1"></a>  <span class="at">chamber_area_m2   =</span> <span class="fl">0.07</span></span>
-<span id="cb17-8"><a href="#cb17-8" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb42"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb42-1"><a href="#cb42-1" tabindex="-1"></a><span class="fu">calculate_MDF</span>(</span>
+<span id="cb42-2"><a href="#cb42-2" tabindex="-1"></a>  <span class="at">precision_ppm     =</span> <span class="dv">1</span>,</span>
+<span id="cb42-3"><a href="#cb42-3" tabindex="-1"></a>  <span class="at">closure_time_s    =</span> <span class="dv">300</span>,</span>
+<span id="cb42-4"><a href="#cb42-4" tabindex="-1"></a>  <span class="at">data_point_n      =</span> <span class="dv">300</span>,</span>
+<span id="cb42-5"><a href="#cb42-5" tabindex="-1"></a>  <span class="at">chamber_volume_m3 =</span> <span class="fl">0.0064</span>,</span>
+<span id="cb42-6"><a href="#cb42-6" tabindex="-1"></a>  <span class="at">temperature_C     =</span> <span class="dv">25</span>,</span>
+<span id="cb42-7"><a href="#cb42-7" tabindex="-1"></a>  <span class="at">chamber_area_m2   =</span> <span class="fl">0.07</span></span>
+<span id="cb42-8"><a href="#cb42-8" tabindex="-1"></a>)</span></code></pre></div>
 <pre><code>## $MDF
-## [1] 113.953
+## [1] 113.9504
 ## 
 ## $unit
 ## [1] &quot;µg m⁻² h⁻¹&quot;</code></pre>
@@ -540,8 +894,9 @@ magnitude of the study site.</p>
 <h3><code>calculate_total_co2e()</code></h3>
 <p><code>calculate_total_co2e()</code> aggregates individual GHG fluxes
 (mg m⁻² h⁻¹) into a single total CO₂-equivalent flux (g m⁻² d⁻¹) using
-IPCC AR6 100-year GWPs (CH₄ = 27, N₂O = 273).</p>
-<div class="sourceCode" id="cb19"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a><span class="fu">calculate_total_co2e</span>(<span class="at">co2 =</span> <span class="fl">4.02</span>, <span class="at">ch4 =</span> <span class="fl">0.001</span>, <span class="at">n2o =</span> <span class="fl">0.003</span>)</span></code></pre></div>
+IPCC AR6 100-year Global Warming Potentials (GWPs; CH₄ = 27, N₂O =
+273).</p>
+<div class="sourceCode" id="cb44"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" tabindex="-1"></a><span class="fu">calculate_total_co2e</span>(<span class="at">co2 =</span> <span class="fl">4.02</span>, <span class="at">ch4 =</span> <span class="fl">0.001</span>, <span class="at">n2o =</span> <span class="fl">0.003</span>, <span class="at">verbose =</span> <span class="cn">TRUE</span>)</span></code></pre></div>
 <pre><code>## [1] 0.116784</code></pre>
 </div>
 </div>
@@ -555,66 +910,70 @@ oxygen (DO) concentrations at high frequency with in situ data loggers,
 we can calculate gross primary production (GPP), ecosystem respiration
 (ER), and net ecosystem metabolism (NEM), as detailed by Staehr et
 al. (2010).</p>
-<div id="load-and-process-the-raw-data-file-1" class="section level2">
-<h2>Load and process the raw data file</h2>
+<div id="load-and-process-the-hobo-logger-data-process_hobo" class="section level2">
+<h2>Load and process the HOBO logger data —
+<code>process_hobo()</code></h2>
 <p>First, we need to obtain the necessary parameters from the raw data
-downloaded from the data loggers. We will remove unnecessary rows and
-columns and extract the dissolved oxygen concentrations and water
-temperature, along with the corresponding date and time recorded by the
-logger using <code>process_hobo()</code>. This function will also
-eliminate any NA values in the dataframe. The <code>no_hobo</code> input
-was necessary for further analysis. Currently, it supports raw data
-downloaded from the Onset HOBO Dissolved Oxygen Data Logger
-(U26-001).</p>
-<div class="sourceCode" id="cb21"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" tabindex="-1"></a>hobo_data_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;ex_hobo.csv&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
-<span id="cb21-2"><a href="#cb21-2" tabindex="-1"></a>do <span class="ot">&lt;-</span> <span class="fu">process_hobo</span>(hobo_data_path, <span class="at">no_hobo =</span> <span class="st">&quot;code_for_logger&quot;</span>)</span>
-<span id="cb21-3"><a href="#cb21-3" tabindex="-1"></a>do[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), ]</span></code></pre></div>
+downloaded from the data loggers. <code>process_hobo()</code> removes
+unnecessary rows and columns, extracts the dissolved oxygen
+concentration and water temperature along with their date and time,
+drops rows with <code>NA</code> values, and labels the output with the
+supplied <code>no_hobo</code> identifier for use in later steps.</p>
+<div class="sourceCode" id="cb46"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb46-1"><a href="#cb46-1" tabindex="-1"></a>hobo_data_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;ex_hobo.csv&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
+<span id="cb46-2"><a href="#cb46-2" tabindex="-1"></a>do <span class="ot">&lt;-</span> <span class="fu">process_hobo</span>(hobo_data_path, <span class="at">no_hobo =</span> <span class="st">&quot;code_for_logger&quot;</span>, <span class="at">type =</span> <span class="st">&quot;do&quot;</span>)</span>
+<span id="cb46-3"><a href="#cb46-3" tabindex="-1"></a>do[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), ]</span></code></pre></div>
 <pre><code>##             date_time   do  temp         no_hobo
 ## 1 2024-04-08 12:00:00 7.69 25.86 code_for_logger
 ## 2 2024-04-08 12:30:00 7.67 26.02 code_for_logger
 ## 3 2024-04-08 13:00:00 7.65 26.20 code_for_logger</code></pre>
+<p><code>process_hobo()</code> accepts both Chinese (上午/下午) and
+English (AM/PM or 24-hour) HOBOware locale exports. For
+<code>type = &quot;do&quot;</code> (the default, used above for a HOBO U26
+Dissolved Oxygen Data Logger), it also drops readings with a negative
+(sensor-error) DO or temperature value. Set <code>type = &quot;temp&quot;</code>
+to process a HOBO Pro v2 Temperature/RH Logger instead, which returns
+<code>air_temp</code> and <code>rh</code> columns in place of
+<code>do</code> and <code>temp</code>, with one row per reading.</p>
 <p>The air pressure and wind speed at the sampling site should be
-obtained either manually or from a nearby weather station. The
-<code>process_weather</code> function tidies the CSV file downloaded
-from Taiwan’s weather station. In addition to extracting the columns
-with air pressure and wind speed values, it also duplicates the hourly
-data to match the half-hourly recorded frequency of the DO
-concentrations.</p>
-<div class="sourceCode" id="cb23"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" tabindex="-1"></a>weather_data_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;ex_weather.csv&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
-<span id="cb23-2"><a href="#cb23-2" tabindex="-1"></a>weather <span class="ot">&lt;-</span> <span class="fu">process_weather</span>(weather_data_path, <span class="at">date =</span> <span class="st">&quot;2024-04-10&quot;</span>, <span class="at">zone =</span> <span class="st">&quot;zone_A&quot;</span>)</span>
-<span id="cb23-3"><a href="#cb23-3" tabindex="-1"></a>weather[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">5</span>), ]</span></code></pre></div>
+obtained either manually or from a nearby weather station.
+<code>process_weather()</code> tidies the CSV file downloaded from
+Taiwan’s weather station. In addition to extracting the columns with air
+pressure and wind speed values, it also duplicates the hourly data to
+match the half-hourly recorded frequency of the DO concentrations.</p>
+<div class="sourceCode" id="cb48"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" tabindex="-1"></a>weather_data_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;ex_weather.csv&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
+<span id="cb48-2"><a href="#cb48-2" tabindex="-1"></a>weather <span class="ot">&lt;-</span> <span class="fu">process_weather</span>(weather_data_path, <span class="at">date =</span> <span class="st">&quot;2024-04-10&quot;</span>, <span class="at">zone =</span> <span class="st">&quot;zone_A&quot;</span>)</span>
+<span id="cb48-3"><a href="#cb48-3" tabindex="-1"></a>weather[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">5</span>), ]</span></code></pre></div>
 <pre><code>##   pressure_hpa wind_ms           date_time   zone
 ## 1       1015.2     1.4 2024-04-10 00:30:00 zone_A
 ## 2       1015.2     1.4 2024-04-10 01:00:00 zone_A
 ## 3       1015.0     1.6 2024-04-10 01:30:00 zone_A
 ## 4       1015.0     1.6 2024-04-10 02:00:00 zone_A
 ## 5       1014.9     1.4 2024-04-10 02:30:00 zone_A</code></pre>
-<p>In addition to the previously mentioned parameters, we also needed
-the water depth, salinity, start and end date and time of the data
-logger deployment, and the sunrise and sunset times during that period.
-These parameters can be entered in Excel and then imported into R using
+<p>In addition to the previously mentioned parameters, we also need the
+water depth, salinity, start and end date and time of the data logger
+deployment, and the sunrise and sunset times during that period. These
+parameters can be entered in Excel and then imported into R using
 <code>process_info()</code> to ensure that all necessary parameters are
 included. The column <code>zone</code> corresponds to
 <code>process_weather()</code>, and column <code>no_hobo</code>
 corresponds to <code>process_hobo()</code>.</p>
-<div class="sourceCode" id="cb25"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" tabindex="-1"></a>info_data_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;info.xlsx&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
-<span id="cb25-2"><a href="#cb25-2" tabindex="-1"></a>info <span class="ot">&lt;-</span> <span class="fu">process_info</span>(info_data_path)</span>
-<span id="cb25-3"><a href="#cb25-3" tabindex="-1"></a>info</span></code></pre></div>
+<div class="sourceCode" id="cb50"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb50-1"><a href="#cb50-1" tabindex="-1"></a>info_data_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;info.xlsx&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
+<span id="cb50-2"><a href="#cb50-2" tabindex="-1"></a>info <span class="ot">&lt;-</span> <span class="fu">process_info</span>(info_data_path)</span>
+<span id="cb50-3"><a href="#cb50-3" tabindex="-1"></a>info</span></code></pre></div>
 <pre><code>## # A tibble: 1 × 9
 ##   zone   site   no_hobo depth_m salinity start_date_time     end_date_time      
 ##   &lt;chr&gt;  &lt;chr&gt;  &lt;chr&gt;     &lt;dbl&gt;    &lt;dbl&gt; &lt;dttm&gt;              &lt;dttm&gt;             
 ## 1 zone_A site_A code_f…       1       10 2024-04-10 00:00:00 2024-04-10 23:59:00
 ## # ℹ 2 more variables: sunrise &lt;dttm&gt;, sunset &lt;dttm&gt;</code></pre>
-<p>Finally, we can merge the dataframe containing air pressure and wind
-speed data from <code>process_weather()</code> with the processed data
-downloaded from the data loggers. Next, we will combine this with the
-other necessary parameters using the <code>zone</code> and
-<code>no_hobo</code> columns. We can use the <code>plot_hobo()</code>
-function to inspect the changes in DO concentrations.</p>
-<div class="sourceCode" id="cb27"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" tabindex="-1"></a>data <span class="ot">&lt;-</span> <span class="fu">merge</span>(weather, do, <span class="at">by =</span> <span class="st">&quot;date_time&quot;</span>)</span>
-<span id="cb27-2"><a href="#cb27-2" tabindex="-1"></a>merged_df <span class="ot">&lt;-</span> data <span class="sc">%&gt;%</span> </span>
-<span id="cb27-3"><a href="#cb27-3" tabindex="-1"></a>  <span class="fu">inner_join</span>(info, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">&quot;zone&quot;</span>, <span class="st">&quot;no_hobo&quot;</span>))</span>
-<span id="cb27-4"><a href="#cb27-4" tabindex="-1"></a>merged_df[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), ]</span></code></pre></div>
+<p>We can then merge the air pressure and wind speed data from
+<code>process_weather()</code> with the processed logger data, combine
+the result with the remaining parameters using the <code>zone</code> and
+<code>no_hobo</code> columns, and use <code>plot_hobo()</code> to
+inspect the resulting DO concentrations.</p>
+<div class="sourceCode" id="cb52"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb52-1"><a href="#cb52-1" tabindex="-1"></a>data <span class="ot">&lt;-</span> <span class="fu">merge</span>(weather, do, <span class="at">by =</span> <span class="st">&quot;date_time&quot;</span>)</span>
+<span id="cb52-2"><a href="#cb52-2" tabindex="-1"></a>merged_df <span class="ot">&lt;-</span> data <span class="sc">%&gt;%</span> </span>
+<span id="cb52-3"><a href="#cb52-3" tabindex="-1"></a>  <span class="fu">inner_join</span>(info, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">&quot;zone&quot;</span>, <span class="st">&quot;no_hobo&quot;</span>))</span>
+<span id="cb52-4"><a href="#cb52-4" tabindex="-1"></a>merged_df[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), ]</span></code></pre></div>
 <pre><code>##             date_time pressure_hpa wind_ms   zone   do  temp         no_hobo
 ## 1 2024-04-10 00:30:00       1015.2     1.4 zone_A 8.28 25.10 code_for_logger
 ## 2 2024-04-10 01:00:00       1015.2     1.4 zone_A 8.07 25.04 code_for_logger
@@ -627,15 +986,150 @@ function to inspect the changes in DO concentrations.</p>
 ## 1 1899-12-31 05:45:00 1899-12-31 18:15:00
 ## 2 1899-12-31 05:45:00 1899-12-31 18:15:00
 ## 3 1899-12-31 05:45:00 1899-12-31 18:15:00</code></pre>
-<div class="sourceCode" id="cb29"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb29-1"><a href="#cb29-1" tabindex="-1"></a><span class="fu">plot_hobo</span>(merged_df)</span></code></pre></div>
-<p><img src="data:image/png;base64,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" /><!-- --></p>
+<div class="sourceCode" id="cb54"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb54-1"><a href="#cb54-1" tabindex="-1"></a><span class="fu">plot_hobo</span>(merged_df)</span></code></pre></div>
+<p><img src="data:image/png;base64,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" /><!-- --></p>
 </div>
-<div id="calculate-gpp-and-er" class="section level2">
-<h2>Calculate GPP and ER</h2>
-<p>GPP and ER can be calculated using <code>calculate_do()</code>. NEM
-(denoted as <code>nep</code> in the output dataframe) was calculated by
-GPP + ER.</p>
-<div class="sourceCode" id="cb30"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb30-1"><a href="#cb30-1" tabindex="-1"></a><span class="fu">calculate_do</span>(merged_df)</span></code></pre></div>
+<div id="batch-processing-with-automated-weather-and-sun-times" class="section level2">
+<h2>Batch processing with automated weather and sun times</h2>
+<p>For multi-site or multi-day deployments, the steps above can be
+replaced with a batch pipeline built from five functions:
+<code>combine_hobo()</code> reads every logger file in a folder,
+<code>filter_complete_days()</code> keeps only days with (near-)complete
+diel coverage, <code>add_sun_times()</code> computes sunrise and sunset
+from site coordinates instead of looking them up, and
+<code>process_weather_mh()</code> / <code>combine_weather_mh()</code>
+import weather in bulk from Taiwan’s Central Weather Administration
+(CWA) CODiS portal instead of one file per day.</p>
+<div id="combine-logger-files-in-a-folder-combine_hobo" class="section level3">
+<h3>Combine logger files in a folder — <code>combine_hobo()</code></h3>
+<p><code>combine_hobo()</code> applies <code>process_hobo()</code> to
+every file in a folder matching <code>file_prefix</code> and row-binds
+the result.</p>
+<div class="sourceCode" id="cb55"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb55-1"><a href="#cb55-1" tabindex="-1"></a>hobo_data_dir <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
+<span id="cb55-2"><a href="#cb55-2" tabindex="-1"></a>hobo_all <span class="ot">&lt;-</span> <span class="fu">combine_hobo</span>(hobo_data_dir, <span class="at">file_prefix =</span> <span class="st">&quot;ex_ho&quot;</span>)</span>
+<span id="cb55-3"><a href="#cb55-3" tabindex="-1"></a>hobo_all[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), ]</span></code></pre></div>
+<pre><code>##             date_time   do  temp no_hobo
+## 1 2024-04-08 12:00:00 7.69 25.86      bo
+## 2 2024-04-08 12:30:00 7.67 26.02      bo
+## 3 2024-04-08 13:00:00 7.65 26.20      bo</code></pre>
+</div>
+<div id="keep-only-complete-days-filter_complete_days" class="section level3">
+<h3>Keep only complete days — <code>filter_complete_days()</code></h3>
+<p><code>filter_complete_days()</code> drops calendar days where a
+logger has fewer than <code>min_slots</code> distinct 30-minute readings
+(default 44 of 48), so partial days at the start or end of a deployment
+don’t bias the daily metabolism estimate. Set
+<code>summary_only = TRUE</code> to inspect per-day coverage before
+filtering.</p>
+<div class="sourceCode" id="cb57"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb57-1"><a href="#cb57-1" tabindex="-1"></a><span class="fu">filter_complete_days</span>(hobo_all, <span class="at">summary_only =</span> <span class="cn">TRUE</span>)</span></code></pre></div>
+<pre><code>##   no_hobo       date n_slots complete
+## 1      bo 2024-04-08      24    FALSE
+## 2      bo       &lt;NA&gt;       1    FALSE
+## 3      bo 2024-04-09      47     TRUE
+## 4      bo 2024-04-10      47     TRUE
+## 5      bo 2024-04-11      47     TRUE
+## 6      bo 2024-04-12      47     TRUE
+## 7      bo 2024-04-13      47     TRUE
+## 8      bo 2024-04-14      47     TRUE
+## 9      bo 2024-04-15      19    FALSE</code></pre>
+<div class="sourceCode" id="cb59"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb59-1"><a href="#cb59-1" tabindex="-1"></a>hobo_complete <span class="ot">&lt;-</span> <span class="fu">filter_complete_days</span>(hobo_all)</span>
+<span id="cb59-2"><a href="#cb59-2" tabindex="-1"></a><span class="fu">nrow</span>(hobo_complete)</span></code></pre></div>
+<pre><code>## [1] 282</code></pre>
+</div>
+<div id="sunrise-and-sunset-from-site-coordinates-add_sun_times" class="section level3">
+<h3>Sunrise and sunset from site coordinates —
+<code>add_sun_times()</code></h3>
+<p><code>add_sun_times()</code> attaches per-date <code>sunrise</code>
+and <code>sunset</code> columns computed from the site’s latitude and
+longitude using the suncalc package, removing the need to look these up
+manually for <code>process_info()</code>.</p>
+<div class="sourceCode" id="cb61"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb61-1"><a href="#cb61-1" tabindex="-1"></a>hobo_complete <span class="ot">&lt;-</span> <span class="fu">add_sun_times</span>(hobo_complete, <span class="at">lat =</span> <span class="fl">22.3900</span>, <span class="at">lon =</span> <span class="fl">120.5777</span>)</span>
+<span id="cb61-2"><a href="#cb61-2" tabindex="-1"></a>hobo_complete[<span class="fu">c</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">3</span>), ]</span></code></pre></div>
+<pre><code>##             date_time   do  temp no_hobo       date             sunrise
+## 1 2024-04-09 00:30:00 7.82 25.30      bo 2024-04-09 2024-04-09 05:44:08
+## 2 2024-04-09 01:00:00 7.76 25.50      bo 2024-04-09 2024-04-09 05:44:08
+## 3 2024-04-09 01:30:00 7.74 25.64      bo 2024-04-09 2024-04-09 05:44:08
+##                sunset
+## 1 2024-04-09 18:16:35
+## 2 2024-04-09 18:16:35
+## 3 2024-04-09 18:16:35</code></pre>
+</div>
+<div id="bulk-weather-import" class="section level3">
+<h3>Bulk weather import</h3>
+<p>The CWA CODiS portal caps hourly downloads at one month, so a
+deployment typically spans several <code>LotsDataReports.txt</code>
+files in the “MH” (Multifield Hourly) format.
+<code>process_weather_mh()</code> parses one such file;
+<code>combine_weather_mh()</code> reads every <code>.txt</code> file in
+a directory (recursively), row-binds, and de-duplicates by station and
+time. Both expand hourly values to the 30-minute marks expected by
+<code>calculate_do()</code>.</p>
+<div class="sourceCode" id="cb63"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb63-1"><a href="#cb63-1" tabindex="-1"></a>weather_mh_path <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="st">&quot;ex_weather_mh.txt&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
+<span id="cb63-2"><a href="#cb63-2" tabindex="-1"></a><span class="fu">process_weather_mh</span>(weather_mh_path, <span class="at">station_id =</span> <span class="st">&quot;C0R660&quot;</span>)</span></code></pre></div>
+<pre><code>##     stno           date_time pressure_hpa wind_ms air_temp humidity wind_dir
+## 1 C0R660 2024-03-01 00:30:00       1012.0     0.3     25.4       97       94
+## 2 C0R660 2024-03-01 01:00:00       1012.0     0.3     25.4       97       94
+## 3 C0R660 2024-03-01 01:30:00       1011.4     0.3     25.0       98      109
+## 4 C0R660 2024-03-01 02:00:00       1011.4     0.3     25.0       98      109
+## 5 C0R660 2024-03-01 23:30:00       1015.7      NA     22.8       95        0
+## 6 C0R660 2024-03-02 00:00:00       1015.7      NA     22.8       95        0
+##   rain_mm
+## 1       0
+## 2       0
+## 3       0
+## 4       0
+## 5       0
+## 6       0</code></pre>
+<div class="sourceCode" id="cb65"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb65-1"><a href="#cb65-1" tabindex="-1"></a>weather_dir <span class="ot">&lt;-</span> <span class="fu">system.file</span>(<span class="st">&quot;extdata&quot;</span>, <span class="at">package =</span> <span class="st">&quot;aelab&quot;</span>)</span>
+<span id="cb65-2"><a href="#cb65-2" tabindex="-1"></a><span class="fu">combine_weather_mh</span>(weather_dir, <span class="at">station_id =</span> <span class="fu">c</span>(<span class="st">&quot;C0R660&quot;</span>, <span class="st">&quot;C0R850&quot;</span>))</span></code></pre></div>
+<pre><code>##      stno           date_time pressure_hpa wind_ms air_temp humidity wind_dir
+## 1  C0R660 2024-03-01 00:30:00       1012.0     0.3     25.4       97       94
+## 2  C0R660 2024-03-01 01:00:00       1012.0     0.3     25.4       97       94
+## 3  C0R660 2024-03-01 01:30:00       1011.4     0.3     25.0       98      109
+## 4  C0R660 2024-03-01 02:00:00       1011.4     0.3     25.0       98      109
+## 5  C0R660 2024-03-01 23:30:00       1015.7      NA     22.8       95        0
+## 6  C0R660 2024-03-02 00:00:00       1015.7      NA     22.8       95        0
+## 7  C0R850 2024-03-01 00:30:00       1009.1     1.2     24.7       90      124
+## 8  C0R850 2024-03-01 01:00:00       1009.1     1.2     24.7       90      124
+## 9  C0R850 2024-03-01 23:30:00       1010.2     0.9     23.1       92       34
+## 10 C0R850 2024-03-02 00:00:00       1010.2     0.9     23.1       92       34
+##    rain_mm
+## 1      0.0
+## 2      0.0
+## 3      0.0
+## 4      0.0
+## 5      0.0
+## 6      0.0
+## 7      0.5
+## 8      0.5
+## 9      0.0
+## 10     0.0</code></pre>
+</div>
+<div id="putting-it-together" class="section level3">
+<h3>Putting it together</h3>
+<p>For each site, merge its hobo data with the matching station’s
+weather by <code>date_time</code>, attach site metadata, and run
+<code>calculate_do()</code>:</p>
+<div class="sourceCode" id="cb67"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb67-1"><a href="#cb67-1" tabindex="-1"></a>weather <span class="ot">&lt;-</span> <span class="fu">combine_weather_mh</span>(<span class="st">&quot;path/to/weather_mh&quot;</span>, <span class="at">station_id =</span> <span class="st">&quot;C0R660&quot;</span>)</span>
+<span id="cb67-2"><a href="#cb67-2" tabindex="-1"></a></span>
+<span id="cb67-3"><a href="#cb67-3" tabindex="-1"></a>hobo <span class="ot">&lt;-</span> <span class="fu">combine_hobo</span>(<span class="st">&quot;path/to/logger_csvs/site_A&quot;</span>)</span>
+<span id="cb67-4"><a href="#cb67-4" tabindex="-1"></a>hobo <span class="ot">&lt;-</span> <span class="fu">filter_complete_days</span>(hobo)</span>
+<span id="cb67-5"><a href="#cb67-5" tabindex="-1"></a>hobo <span class="ot">&lt;-</span> <span class="fu">add_sun_times</span>(hobo, <span class="at">lat =</span> <span class="fl">22.3900</span>, <span class="at">lon =</span> <span class="fl">120.5777</span>)</span>
+<span id="cb67-6"><a href="#cb67-6" tabindex="-1"></a>hobo<span class="sc">$</span>site <span class="ot">&lt;-</span> <span class="st">&quot;site_A&quot;</span></span>
+<span id="cb67-7"><a href="#cb67-7" tabindex="-1"></a>hobo<span class="sc">$</span>depth_m <span class="ot">&lt;-</span> <span class="fl">2.0</span></span>
+<span id="cb67-8"><a href="#cb67-8" tabindex="-1"></a>hobo<span class="sc">$</span>salinity <span class="ot">&lt;-</span> <span class="dv">30</span></span>
+<span id="cb67-9"><a href="#cb67-9" tabindex="-1"></a></span>
+<span id="cb67-10"><a href="#cb67-10" tabindex="-1"></a>merged <span class="ot">&lt;-</span> <span class="fu">merge</span>(hobo, weather[<span class="fu">c</span>(<span class="st">&quot;date_time&quot;</span>, <span class="st">&quot;pressure_hpa&quot;</span>, <span class="st">&quot;wind_ms&quot;</span>)], <span class="at">by =</span> <span class="st">&quot;date_time&quot;</span>)</span>
+<span id="cb67-11"><a href="#cb67-11" tabindex="-1"></a><span class="fu">calculate_do</span>(merged)</span></code></pre></div>
+</div>
+</div>
+<div id="calculate-gpp-and-er-calculate_do" class="section level2">
+<h2>Calculate GPP and ER — <code>calculate_do()</code></h2>
+<p><code>calculate_do()</code> returns one row per logger-day with the
+columns <code>r_day</code> (ecosystem respiration, ER), <code>gpp</code>
+(gross primary production, GPP), and <code>nep</code> (net ecosystem
+metabolism, NEM). NEM is calculated as GPP + ER.</p>
+<div class="sourceCode" id="cb68"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb68-1"><a href="#cb68-1" tabindex="-1"></a><span class="fu">calculate_do</span>(merged_df)</span></code></pre></div>
 <pre><code>##     site         no_hobo       date     r_day      gpp        nep
 ## 1 site_A code_for_logger 2024-04-10 -17.77689 17.56762 -0.2092709</code></pre>
 </div>
@@ -648,28 +1142,26 @@ outliers, test normality, transform if needed, and choose between a
 parametric or non-parametric group comparison.</p>
 <p>The examples below use a simple self-contained data frame with three
 groups.</p>
-<div class="sourceCode" id="cb32"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb32-1"><a href="#cb32-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
-<span id="cb32-2"><a href="#cb32-2" tabindex="-1"></a>stat_df <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
-<span id="cb32-3"><a href="#cb32-3" tabindex="-1"></a>  <span class="at">group =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>, <span class="st">&quot;C&quot;</span>), <span class="at">each =</span> <span class="dv">8</span>),</span>
-<span id="cb32-4"><a href="#cb32-4" tabindex="-1"></a>  <span class="at">value =</span> <span class="fu">c</span>(<span class="fu">rnorm</span>(<span class="dv">8</span>, <span class="dv">2</span>, <span class="fl">0.4</span>), <span class="fu">rnorm</span>(<span class="dv">8</span>, <span class="fl">3.5</span>, <span class="fl">0.5</span>), <span class="fu">rnorm</span>(<span class="dv">8</span>, <span class="dv">5</span>, <span class="fl">0.6</span>))</span>
-<span id="cb32-5"><a href="#cb32-5" tabindex="-1"></a>)</span></code></pre></div>
+<div class="sourceCode" id="cb70"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb70-1"><a href="#cb70-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
+<span id="cb70-2"><a href="#cb70-2" tabindex="-1"></a>stat_df <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb70-3"><a href="#cb70-3" tabindex="-1"></a>  <span class="at">group =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>, <span class="st">&quot;C&quot;</span>), <span class="at">each =</span> <span class="dv">8</span>),</span>
+<span id="cb70-4"><a href="#cb70-4" tabindex="-1"></a>  <span class="at">value =</span> <span class="fu">c</span>(<span class="fu">rnorm</span>(<span class="dv">8</span>, <span class="dv">2</span>, <span class="fl">0.4</span>), <span class="fu">rnorm</span>(<span class="dv">8</span>, <span class="fl">3.5</span>, <span class="fl">0.5</span>), <span class="fu">rnorm</span>(<span class="dv">8</span>, <span class="dv">5</span>, <span class="fl">0.6</span>))</span>
+<span id="cb70-5"><a href="#cb70-5" tabindex="-1"></a>)</span></code></pre></div>
 <div id="descriptive-statistics-descriptive_statistic" class="section level2">
 <h2>Descriptive statistics — <code>descriptive_statistic()</code></h2>
 <p><code>descriptive_statistic()</code> returns mean ± SD and min–max
 for each group.</p>
-<div class="sourceCode" id="cb33"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" tabindex="-1"></a><span class="fu">descriptive_statistic</span>(stat_df, <span class="at">vars =</span> value, <span class="at">groups =</span> group)</span></code></pre></div>
-<pre><code>## # A tibble: 3 × 3
-##   group value_mean_sd value_min_max
-##   &lt;chr&gt; &lt;chr&gt;         &lt;chr&gt;        
-## 1 A     2.18 ± 0.29   1.77 to 2.6  
-## 2 B     3.77 ± 0.63   2.81 to 4.64 
-## 3 C     4.62 ± 0.92   3.41 to 5.79</code></pre>
+<div class="sourceCode" id="cb71"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb71-1"><a href="#cb71-1" tabindex="-1"></a><span class="fu">descriptive_statistic</span>(stat_df, <span class="at">vars =</span> value, <span class="at">groups =</span> group)</span></code></pre></div>
+<pre><code>##   group value_mean_sd value_min_max
+## 1     A   2.18 ± 0.29  1.77 to 2.60
+## 2     B   3.77 ± 0.63  2.81 to 4.64
+## 3     C   4.62 ± 0.92  3.41 to 5.79</code></pre>
 </div>
 <div id="outlier-detection-find_outlier" class="section level2">
 <h2>Outlier detection — <code>find_outlier()</code></h2>
 <p><code>find_outlier()</code> uses the IQR method (values outside 1.5 ×
 IQR from Q1/Q3) to flag outliers.</p>
-<div class="sourceCode" id="cb35"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb35-1"><a href="#cb35-1" tabindex="-1"></a><span class="fu">find_outlier</span>(stat_df, <span class="at">var =</span> <span class="st">&quot;value&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb73"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb73-1"><a href="#cb73-1" tabindex="-1"></a><span class="fu">find_outlier</span>(stat_df, <span class="at">var =</span> <span class="st">&quot;value&quot;</span>)</span></code></pre></div>
 <pre><code>## # A tibble: 0 × 2
 ## # ℹ 2 variables: row_index &lt;int&gt;, outlier_value &lt;dbl&gt;</code></pre>
 </div>
@@ -680,8 +1172,8 @@ context), and <code>normality_test_aov()</code> when comparing three or
 more groups (ANOVA context). Both apply Shapiro-Wilk to raw,
 square-root, and log10 transforms so you can identify whether a
 transformation improves normality.</p>
-<div class="sourceCode" id="cb37"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb37-1"><a href="#cb37-1" tabindex="-1"></a><span class="co"># Two-group context</span></span>
-<span id="cb37-2"><a href="#cb37-2" tabindex="-1"></a><span class="fu">normality_test_t</span>(stat_df, <span class="st">&quot;value&quot;</span>, group, <span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb75"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb75-1"><a href="#cb75-1" tabindex="-1"></a><span class="co"># Two-group context</span></span>
+<span id="cb75-2"><a href="#cb75-2" tabindex="-1"></a><span class="fu">normality_test_t</span>(stat_df, <span class="st">&quot;value&quot;</span>, group, <span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>)</span></code></pre></div>
 <pre><code>## # A tibble: 6 × 4
 ##   variable group p_value transformation
 ##   &lt;chr&gt;    &lt;chr&gt;   &lt;dbl&gt; &lt;chr&gt;         
@@ -691,8 +1183,8 @@ transformation improves normality.</p>
 ## 4 value    B       0.691 Square root   
 ## 5 value    A       0.547 Logarithm     
 ## 6 value    B       0.619 Logarithm</code></pre>
-<div class="sourceCode" id="cb39"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb39-1"><a href="#cb39-1" tabindex="-1"></a><span class="co"># One-way ANOVA context (all three groups)</span></span>
-<span id="cb39-2"><a href="#cb39-2" tabindex="-1"></a><span class="fu">normality_test_aov</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;group&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb77"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb77-1"><a href="#cb77-1" tabindex="-1"></a><span class="co"># One-way ANOVA context (all three groups)</span></span>
+<span id="cb77-2"><a href="#cb77-2" tabindex="-1"></a><span class="fu">normality_test_aov</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;group&quot;</span>)</span></code></pre></div>
 <pre><code>## # A tibble: 3 × 3
 ##   variable p_value transformation
 ##   &lt;chr&gt;      &lt;dbl&gt; &lt;chr&gt;         
@@ -704,8 +1196,8 @@ transformation improves normality.</p>
 <h2>Data transformation — <code>df_trans()</code></h2>
 <p>If residuals are not normal, <code>df_trans()</code> appends a
 transformed column to the data frame for re-testing.</p>
-<div class="sourceCode" id="cb41"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb41-1"><a href="#cb41-1" tabindex="-1"></a>stat_df_t <span class="ot">&lt;-</span> <span class="fu">df_trans</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;sqrt&quot;</span>)</span>
-<span id="cb41-2"><a href="#cb41-2" tabindex="-1"></a><span class="fu">head</span>(stat_df_t)</span></code></pre></div>
+<div class="sourceCode" id="cb79"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb79-1"><a href="#cb79-1" tabindex="-1"></a>stat_df_t <span class="ot">&lt;-</span> <span class="fu">df_trans</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;sqrt&quot;</span>)</span>
+<span id="cb79-2"><a href="#cb79-2" tabindex="-1"></a><span class="fu">head</span>(stat_df_t)</span></code></pre></div>
 <pre><code>##   group    value value_sqrt
 ## 1     A 2.548383   2.060021
 ## 2     A 1.774121   2.240078
@@ -719,7 +1211,7 @@ transformed column to the data frame for re-testing.</p>
 <p>When normality holds, <code>aov_test()</code> runs a one-way ANOVA
 followed by Tukey HSD post-hoc comparisons and returns compact letter
 display (CLD) groupings.</p>
-<div class="sourceCode" id="cb43"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" tabindex="-1"></a><span class="fu">aov_test</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;group&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb81"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb81-1"><a href="#cb81-1" tabindex="-1"></a><span class="fu">aov_test</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;group&quot;</span>)</span></code></pre></div>
 <pre><code>##             Df Sum Sq Mean Sq F value   Pr(&gt;F)    
 ## group        2  24.60   12.30   27.98 1.19e-06 ***
 ## Residuals   21   9.23    0.44                     
@@ -758,7 +1250,7 @@ display (CLD) groupings.</p>
 <p>When normality cannot be assumed, <code>ks_test()</code> runs
 Kruskal-Wallis followed by Dunn’s post-hoc test with Bonferroni
 correction.</p>
-<div class="sourceCode" id="cb46"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb46-1"><a href="#cb46-1" tabindex="-1"></a><span class="fu">ks_test</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;group&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb84"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb84-1"><a href="#cb84-1" tabindex="-1"></a><span class="fu">ks_test</span>(stat_df, <span class="st">&quot;value&quot;</span>, <span class="st">&quot;group&quot;</span>)</span></code></pre></div>
 <pre><code>## $ks_results
 ## 
 ##  Kruskal-Wallis rank sum test
@@ -774,12 +1266,10 @@ correction.</p>
 ## 3      B - C -1.343503 1.791092e-01 0.5373275782
 ## 
 ## $mean_summary
-## # A tibble: 3 × 2
-##   group  mean
-##   &lt;chr&gt; &lt;dbl&gt;
-## 1 A      2.18
-## 2 B      3.77
-## 3 C      4.62
+##   group     mean
+## 1     A 2.175863
+## 2     B 3.773888
+## 3     C 4.617031
 ## 
 ## $compact_letters
 ##   Group Letter MonoLetter
@@ -796,17 +1286,17 @@ default <code>&quot;year&quot;</code>), runs <code>ks_test()</code> on each
 subset, and returns a tidy data frame ready to pass directly to
 <code>geom_text()</code>. Facets where the Kruskal-Wallis p-value is ≥
 <code>alpha</code> are silently dropped.</p>
-<div class="sourceCode" id="cb48"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
-<span id="cb48-2"><a href="#cb48-2" tabindex="-1"></a>sig_df <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
-<span id="cb48-3"><a href="#cb48-3" tabindex="-1"></a>  <span class="at">year =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;2023&quot;</span>, <span class="st">&quot;2024&quot;</span>), <span class="at">each =</span> <span class="dv">20</span>),</span>
-<span id="cb48-4"><a href="#cb48-4" tabindex="-1"></a>  <span class="at">site =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>, <span class="st">&quot;C&quot;</span>, <span class="st">&quot;D&quot;</span>), <span class="dv">10</span>),</span>
-<span id="cb48-5"><a href="#cb48-5" tabindex="-1"></a>  <span class="at">flux =</span> <span class="fu">c</span>(</span>
-<span id="cb48-6"><a href="#cb48-6" tabindex="-1"></a>    <span class="fu">rnorm</span>(<span class="dv">20</span>, <span class="at">mean =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">3</span>, <span class="dv">2</span>, <span class="dv">6</span>), <span class="dv">5</span>)),</span>
-<span id="cb48-7"><a href="#cb48-7" tabindex="-1"></a>    <span class="fu">rnorm</span>(<span class="dv">20</span>)</span>
-<span id="cb48-8"><a href="#cb48-8" tabindex="-1"></a>  )</span>
-<span id="cb48-9"><a href="#cb48-9" tabindex="-1"></a>)</span>
-<span id="cb48-10"><a href="#cb48-10" tabindex="-1"></a>labels <span class="ot">&lt;-</span> <span class="fu">sig_labels</span>(sig_df, <span class="st">&quot;flux&quot;</span>, <span class="st">&quot;site&quot;</span>, <span class="at">by =</span> <span class="st">&quot;year&quot;</span>)</span></code></pre></div>
-<div class="sourceCode" id="cb49"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb49-1"><a href="#cb49-1" tabindex="-1"></a>labels</span></code></pre></div>
+<div class="sourceCode" id="cb86"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb86-1"><a href="#cb86-1" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb86-2"><a href="#cb86-2" tabindex="-1"></a>sig_df <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb86-3"><a href="#cb86-3" tabindex="-1"></a>  <span class="at">year =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;2023&quot;</span>, <span class="st">&quot;2024&quot;</span>), <span class="at">each =</span> <span class="dv">20</span>),</span>
+<span id="cb86-4"><a href="#cb86-4" tabindex="-1"></a>  <span class="at">site =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;A&quot;</span>, <span class="st">&quot;B&quot;</span>, <span class="st">&quot;C&quot;</span>, <span class="st">&quot;D&quot;</span>), <span class="dv">10</span>),</span>
+<span id="cb86-5"><a href="#cb86-5" tabindex="-1"></a>  <span class="at">flux =</span> <span class="fu">c</span>(</span>
+<span id="cb86-6"><a href="#cb86-6" tabindex="-1"></a>    <span class="fu">rnorm</span>(<span class="dv">20</span>, <span class="at">mean =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">3</span>, <span class="dv">2</span>, <span class="dv">6</span>), <span class="dv">5</span>)),</span>
+<span id="cb86-7"><a href="#cb86-7" tabindex="-1"></a>    <span class="fu">rnorm</span>(<span class="dv">20</span>)</span>
+<span id="cb86-8"><a href="#cb86-8" tabindex="-1"></a>  )</span>
+<span id="cb86-9"><a href="#cb86-9" tabindex="-1"></a>)</span>
+<span id="cb86-10"><a href="#cb86-10" tabindex="-1"></a>labels <span class="ot">&lt;-</span> <span class="fu">sig_labels</span>(sig_df, <span class="st">&quot;flux&quot;</span>, <span class="st">&quot;site&quot;</span>, <span class="at">by =</span> <span class="st">&quot;year&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb87"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb87-1"><a href="#cb87-1" tabindex="-1"></a>labels</span></code></pre></div>
 <pre><code>##   site Letter MonoLetter    y_pos year
 ## 1    A      a         a  1.575781 2023
 ## 2    B     ab         ab 3.943836 2023
@@ -816,15 +1306,15 @@ subset, and returns a tidy data frame ready to pass directly to
 non-significant Kruskal-Wallis result. Pass the output to
 <code>geom_text()</code> via the <code>data</code> argument to annotate
 a faceted boxplot:</p>
-<div class="sourceCode" id="cb51"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb51-1"><a href="#cb51-1" tabindex="-1"></a><span class="fu">ggplot</span>(sig_df, <span class="fu">aes</span>(<span class="at">x =</span> site, <span class="at">y =</span> flux)) <span class="sc">+</span></span>
-<span id="cb51-2"><a href="#cb51-2" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
-<span id="cb51-3"><a href="#cb51-3" tabindex="-1"></a>  <span class="fu">geom_text</span>(</span>
-<span id="cb51-4"><a href="#cb51-4" tabindex="-1"></a>    <span class="at">data   =</span> labels,</span>
-<span id="cb51-5"><a href="#cb51-5" tabindex="-1"></a>    <span class="fu">aes</span>(<span class="at">x =</span> site, <span class="at">y =</span> y_pos, <span class="at">label =</span> Letter),</span>
-<span id="cb51-6"><a href="#cb51-6" tabindex="-1"></a>    <span class="at">vjust  =</span> <span class="sc">-</span><span class="fl">0.5</span></span>
-<span id="cb51-7"><a href="#cb51-7" tabindex="-1"></a>  ) <span class="sc">+</span></span>
-<span id="cb51-8"><a href="#cb51-8" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span>year)</span></code></pre></div>
-<p><img src="data:image/png;base64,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" /><!-- --></p>
+<div class="sourceCode" id="cb89"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb89-1"><a href="#cb89-1" tabindex="-1"></a><span class="fu">ggplot</span>(sig_df, <span class="fu">aes</span>(<span class="at">x =</span> site, <span class="at">y =</span> flux)) <span class="sc">+</span></span>
+<span id="cb89-2"><a href="#cb89-2" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>() <span class="sc">+</span></span>
+<span id="cb89-3"><a href="#cb89-3" tabindex="-1"></a>  <span class="fu">geom_text</span>(</span>
+<span id="cb89-4"><a href="#cb89-4" tabindex="-1"></a>    <span class="at">data   =</span> labels,</span>
+<span id="cb89-5"><a href="#cb89-5" tabindex="-1"></a>    <span class="fu">aes</span>(<span class="at">x =</span> site, <span class="at">y =</span> y_pos, <span class="at">label =</span> Letter),</span>
+<span id="cb89-6"><a href="#cb89-6" tabindex="-1"></a>    <span class="at">vjust  =</span> <span class="sc">-</span><span class="fl">0.5</span></span>
+<span id="cb89-7"><a href="#cb89-7" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb89-8"><a href="#cb89-8" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span>year)</span></code></pre></div>
+<p><img src="data:image/png;base64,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" /><!-- --></p>
 <p>When the raw observations used for testing differ from the plotted
 data (e.g. the plot shows aggregated values), pass the plotted data as
 <code>plot_data</code> so y-positions are computed on the correct
@@ -837,31 +1327,63 @@ scale.</p>
 <code>plot_line()</code>, <code>plot_box()</code>, and
 <code>plot_bar()</code> — with a consistent theme built on Century
 Gothic. Custom colour palettes are available through
-<code>aelab_palettes()</code>, <code>scale_fill_aelab_d()</code>, and
-related scale functions.</p>
+<code>aelab_palettes()</code> and the discrete and continuous scale
+functions <code>scale_colour_aelab_d()</code>,
+<code>scale_fill_aelab_d()</code>, <code>scale_colour_aelab_c()</code>,
+and <code>scale_fill_aelab_c()</code>.</p>
 <p>The example below previews the <code>&quot;ghg&quot;</code> palette and applies
 it to a box plot comparing CH₄ fluxes across three habitat types.</p>
-<div class="sourceCode" id="cb52"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb52-1"><a href="#cb52-1" tabindex="-1"></a><span class="co"># Preview the &quot;ghg&quot; palette</span></span>
-<span id="cb52-2"><a href="#cb52-2" tabindex="-1"></a><span class="fu">aelab_palettes</span>(<span class="st">&quot;ghg&quot;</span>)</span>
-<span id="cb52-3"><a href="#cb52-3" tabindex="-1"></a></span>
-<span id="cb52-4"><a href="#cb52-4" tabindex="-1"></a><span class="co"># Box plot with aelab palette</span></span>
-<span id="cb52-5"><a href="#cb52-5" tabindex="-1"></a>df_vis <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
-<span id="cb52-6"><a href="#cb52-6" tabindex="-1"></a>  <span class="at">site =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;Mangrove&quot;</span>, <span class="st">&quot;Mudflat&quot;</span>, <span class="st">&quot;Seagrass&quot;</span>), <span class="at">each =</span> <span class="dv">10</span>),</span>
-<span id="cb52-7"><a href="#cb52-7" tabindex="-1"></a>  <span class="at">ch4  =</span> <span class="fu">c</span>(<span class="fu">rnorm</span>(<span class="dv">10</span>, <span class="dv">2</span>, <span class="fl">0.5</span>), <span class="fu">rnorm</span>(<span class="dv">10</span>, <span class="dv">1</span>, <span class="fl">0.3</span>), <span class="fu">rnorm</span>(<span class="dv">10</span>, <span class="fl">0.5</span>, <span class="fl">0.2</span>))</span>
-<span id="cb52-8"><a href="#cb52-8" tabindex="-1"></a>)</span>
-<span id="cb52-9"><a href="#cb52-9" tabindex="-1"></a></span>
-<span id="cb52-10"><a href="#cb52-10" tabindex="-1"></a><span class="fu">plot_box</span>(df_vis, site, ch4, site) <span class="sc">+</span></span>
-<span id="cb52-11"><a href="#cb52-11" tabindex="-1"></a>  <span class="fu">scale_fill_aelab_d</span>(<span class="st">&quot;ghg&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb90"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb90-1"><a href="#cb90-1" tabindex="-1"></a><span class="co"># Preview the &quot;ghg&quot; palette</span></span>
+<span id="cb90-2"><a href="#cb90-2" tabindex="-1"></a><span class="fu">aelab_palettes</span>(<span class="st">&quot;ghg&quot;</span>)</span>
+<span id="cb90-3"><a href="#cb90-3" tabindex="-1"></a></span>
+<span id="cb90-4"><a href="#cb90-4" tabindex="-1"></a><span class="co"># Box plot with aelab palette</span></span>
+<span id="cb90-5"><a href="#cb90-5" tabindex="-1"></a>df_vis <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(</span>
+<span id="cb90-6"><a href="#cb90-6" tabindex="-1"></a>  <span class="at">site =</span> <span class="fu">rep</span>(<span class="fu">c</span>(<span class="st">&quot;Mangrove&quot;</span>, <span class="st">&quot;Mudflat&quot;</span>, <span class="st">&quot;Seagrass&quot;</span>), <span class="at">each =</span> <span class="dv">10</span>),</span>
+<span id="cb90-7"><a href="#cb90-7" tabindex="-1"></a>  <span class="at">ch4  =</span> <span class="fu">c</span>(<span class="fu">rnorm</span>(<span class="dv">10</span>, <span class="dv">2</span>, <span class="fl">0.5</span>), <span class="fu">rnorm</span>(<span class="dv">10</span>, <span class="dv">1</span>, <span class="fl">0.3</span>), <span class="fu">rnorm</span>(<span class="dv">10</span>, <span class="fl">0.5</span>, <span class="fl">0.2</span>))</span>
+<span id="cb90-8"><a href="#cb90-8" tabindex="-1"></a>)</span>
+<span id="cb90-9"><a href="#cb90-9" tabindex="-1"></a></span>
+<span id="cb90-10"><a href="#cb90-10" tabindex="-1"></a><span class="fu">plot_box</span>(df_vis, site, ch4, site) <span class="sc">+</span></span>
+<span id="cb90-11"><a href="#cb90-11" tabindex="-1"></a>  <span class="fu">scale_fill_aelab_d</span>(<span class="st">&quot;ghg&quot;</span>)</span></code></pre></div>
 </div>
-<div id="reference" class="section level1">
-<h1>Reference</h1>
+<div id="references" class="section level1">
+<h1>References</h1>
+<p>Gaudard, J., Telford, R. J., &amp; Halbritter, A. H. (2025).
+fluxible: An R package to process ecosystem gas fluxes from closed-loop
+chambers in an automated and reproducible way. Methods in Ecology and
+Evolution, 00, 1–9. <a href="https://doi.org/10.1111/2041-210X.70161" class="uri">https://doi.org/10.1111/2041-210X.70161</a></p>
+<p>Hüppi, R., Felber, R., Krauss, M., Six, J., Leifeld, J., &amp; Fuß,
+R. (2018). Restricting the nonlinearity parameter in soil greenhouse gas
+flux calculations for more reliable flux estimates. PLOS ONE, 13(7),
+e0200876. <a href="https://doi.org/10.1371/journal.pone.0200876" class="uri">https://doi.org/10.1371/journal.pone.0200876</a></p>
+<p>Kutzbach, L., Schneider, J., Sachs, T., Giebels, M., Nykänen, H.,
+Shurpali, N. J., Martikainen, P. J., Alm, J., &amp; Wilmking, M. (2007).
+CO2 flux determination by closed-chamber methods can be seriously biased
+by inappropriate application of linear regression. Biogeosciences, 4(6),
+1005–1025. <a href="https://doi.org/10.5194/bg-4-1005-2007" class="uri">https://doi.org/10.5194/bg-4-1005-2007</a></p>
+<p>Levy, P. E., Gray, A., Leeson, S. R., Gaiawyn, J., Kelly, M. P. C.,
+Cooper, M. D. A., Dinsmore, K. J., Jones, S. K., &amp; Sheppard, L. J.
+(2011). Quantification of uncertainty in trace gas fluxes measured by
+the static chamber method. European Journal of Soil Science, 62(6),
+811–821. <a href="https://doi.org/10.1111/j.1365-2389.2011.01403.x" class="uri">https://doi.org/10.1111/j.1365-2389.2011.01403.x</a></p>
+<p>Minaudo, C., et al. (2026). Uncertainty in aquatic greenhouse gas
+flux estimates arises from subjective processing of floating chamber
+time series. Limnology and Oceanography: Methods, 24, e70054. <a href="https://doi.org/10.1002/lom3.70054" class="uri">https://doi.org/10.1002/lom3.70054</a></p>
+<p>Minaudo, C. (2026). camilleminaudo/ghg-flux-expert: Code to reproduce
+results from Minaudo et al., 2026 (v1.0). Zenodo. <a href="https://doi.org/10.5281/zenodo.18710431" class="uri">https://doi.org/10.5281/zenodo.18710431</a></p>
+<p>Sø, J. S., et al. (2024). Self-made equipment for automatic methane
+diffusion and ebullition measurements from aquatic environments. Journal
+of Geophysical Research: Biogeosciences, 129, e2024JG008035. <a href="https://doi.org/10.1029/2024JG008035" class="uri">https://doi.org/10.1029/2024JG008035</a></p>
 <p>Staehr, P. A., Bade, D., Van de Bogert, M. C., Koch, G. R.,
 Williamson, C., Hanson, P., Cole, J. J., &amp; Kratz, T. (2010). Lake
 metabolism and the diel oxygen technique: State of the science.
-Limnology and Oceanography: Methods, 8(11), 628–644. <a href="https://doi.org/10.4319/lom.2010.8.0628" class="uri">https://doi.org/10.4319/lom.2010.8.0628</a> Yong, Z.-J.,
-Lin, W.-J., Lin, C.-W., &amp; Lin, H.-J. (2024). Tidal influence on
-carbon dioxide and methane fluxes from tree stems and soils in mangrove
-forests. Biogeosciences, 21(22), 5247–5260. <a href="https://doi.org/10.5194/bg-21-5247-2024" class="uri">https://doi.org/10.5194/bg-21-5247-2024</a></p>
+Limnology and Oceanography: Methods, 8(11), 628–644. <a href="https://doi.org/10.4319/lom.2010.8.0628" class="uri">https://doi.org/10.4319/lom.2010.8.0628</a></p>
+<p>Yong, Z.-J., Lin, W.-J., Lin, C.-W., &amp; Lin, H.-J. (2024). Tidal
+influence on carbon dioxide and methane fluxes from tree stems and soils
+in mangrove forests. Biogeosciences, 21(22), 5247–5260. <a href="https://doi.org/10.5194/bg-21-5247-2024" class="uri">https://doi.org/10.5194/bg-21-5247-2024</a></p>
+<p>Zhao, P., Hammerle, A., Zeeman, M., &amp; Wohlfahrt, G. (2018). On
+the calculation of daytime CO2 fluxes measured by automated closed
+transparent chambers. Agricultural and Forest Meteorology, 263, 267–275.
+<a href="https://doi.org/10.1016/j.agrformet.2018.08.022" class="uri">https://doi.org/10.1016/j.agrformet.2018.08.022</a></p>
 </div>
 
 

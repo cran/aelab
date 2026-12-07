@@ -4,112 +4,115 @@ utils::globalVariables(c(
   "cor_o2_saturation_pressure", "k", "rate_do_change", "depth_m",
   "flux", "time", "sunrise_time", "sunset_time", "site", "no_hobo",
   "nep_hr", "daylight_hr", "r_hr", "nep_daytime", "r_daytime",
-  "gpp", "r_day", "nep", "hobo", "do", "date"
+  "gpp", "r_day", "nep", "hobo", "do", "date", "air_temp", "rh",
+  "stno", "yyyymmddhh"
 ))
 
 
-
 #' @title process_hobo
-#' @importFrom lubridate ceiling_date hours days force_tz
+#' @importFrom lubridate ceiling_date hours days force_tz parse_date_time
 #' @importFrom dplyr arrange
 #' @importFrom utils read.csv
-#' @importFrom stats na.omit
-#' @importFrom stats aggregate
-#' @importFrom stats time
-#' @description Tidy the data retrieved from HOBO U26 Dissolved Oxygen Data Logger.
-#' @param file_path Directory of file.
+#' @importFrom stats na.omit aggregate
+#' @description Tidy data exported from a HOBO data logger. Supports the HOBO
+#'   U26 Dissolved Oxygen Data Logger (\code{type = "do"}) and the HOBO Pro v2
+#'   Temperature/RH Logger (\code{type = "temp"}). Handles both Chinese
+#'   (AM/PM Chinese-locale headers) and English (AM/PM or 24-hour) HOBOware locale exports, with
+#'   2- or 4-digit years. For \code{type = "do"}, readings with a negative
+#'   (sensor-error) dissolved-oxygen or temperature value are dropped before
+#'   aggregation.
+#' @param file_path Path to the CSV file exported from HOBOware.
 #' @param no_hobo The code for the data logger.
-#' @return A dataframe.
+#' @param type Logger type: \code{"do"} (default) for HOBO U26 DO logger, or
+#'   \code{"temp"} for HOBO Pro v2 temperature/RH logger.
+#' @return A dataframe. For \code{type = "do"}: columns \code{date_time},
+#'   \code{do}, \code{temp}, \code{no_hobo}, aggregated to 30-minute intervals.
+#'   For \code{type = "temp"}: columns \code{date_time}, \code{air_temp},
+#'   \code{rh}, \code{no_hobo}, one row per logger reading.
 #' @examples
 #' hobo_data_path <- system.file("extdata", "ex_hobo.csv", package = "aelab")
 #' df <- process_hobo(hobo_data_path, "code_for_logger")
 #' @export
 
-process_hobo <- function(file_path, no_hobo) {
-  # Read the CSV file without headers
-  df <- utils::read.csv(file_path, header = F)
+process_hobo <- function(file_path, no_hobo, type = c("do", "temp")) {
+  type <- match.arg(type)
 
-  # Remove the first two rows and columns 5 to 9
-  df <- df[-c(1:2), -c(5:9)]
-
-  # Set column names for the dataframe
-  colnames(df) <- c("no", "date_time", "do", "temp")
-
-  # Convert to a data frame and remove rows with NA values
+  df <- utils::read.csv(file_path, header = FALSE)
+  df <- df[-c(1:2), 1:4]
+  colnames(df) <- if (type == "do") {
+    c("no", "date_time", "do", "temp")
+  } else {
+    c("no", "date_time", "air_temp", "rh")
+  }
   df <- as.data.frame(df)
   df <- stats::na.omit(df)
 
-  # Check if date_time contains "上午" (morning) or "下午" (afternoon)
+  # Handle Chinese AM/PM locale export (\u4e0a\u5348 = morning, \u4e0b\u5348 = afternoon)
   if (any(grepl("\u4e0a\u5348|\u4e0b\u5348", df$date_time))) {
-
-    # Create a new variable to indicate morning or afternoon
     df$new_variable <- ifelse(grepl("\u4e0a\u5348", df$date_time), "morning", "afternoon")
-
-    # Clean up the date_time string by removing unnecessary characters
-    df$date_time <- gsub("\u4e0a\u5348|\u4e0b\u5348", "", df$date_time)  # Remove "上午" and "下午"
-    df$date_time <- gsub("\u6642", ":", df$date_time)                     # Replace "時" with ":"
-    df$date_time <- gsub("\u5206", ":", df$date_time)                     # Replace "分" with ":"
-    df$date_time <- gsub("\u79d2", "", df$date_time)                      # Remove "秒"
-
-    # Convert the cleaned date_time to POSIXlt format
+    df$date_time <- gsub("\u4e0a\u5348|\u4e0b\u5348", "", df$date_time)
+    df$date_time <- gsub("\u6642", ":", df$date_time)
+    df$date_time <- gsub("\u5206", ":", df$date_time)
+    df$date_time <- gsub("\u79d2", "", df$date_time)
     df$date_time <- strptime(df$date_time, format = "%m/%d/%Y %H:%M:%S")
 
-    # Create subsets for afternoon and morning based on time conditions
     subset_afternoon <- df[df$new_variable == "afternoon" &
-                             format(df$date_time, "%H:%M:%S") >= "01:00:00" &
-                             format(df$date_time, "%H:%M:%S") <= "11:59:59", ]
+      format(df$date_time, "%H:%M:%S") >= "01:00:00" &
+      format(df$date_time, "%H:%M:%S") <= "11:59:59", ]
     subset_morning <- df[df$new_variable == "morning" &
-                           format(df$date_time, "%H:%M:%S") >= "12:00:00" &
-                           format(df$date_time, "%H:%M:%S") <= "12:59:59", ]
+      format(df$date_time, "%H:%M:%S") >= "12:00:00" &
+      format(df$date_time, "%H:%M:%S") <= "12:59:59", ]
 
-    # Adjust the date_time for afternoon and morning subsets
-    subset_afternoon$date_time <- subset_afternoon$date_time + lubridate::hours(12)  # Convert to 24-hour format
-    subset_morning$date_time <- subset_morning$date_time + lubridate::hours(12) - lubridate::days(1)  # Adjust for previous day
+    subset_afternoon$date_time <- subset_afternoon$date_time + lubridate::hours(12)
+    subset_morning$date_time <- subset_morning$date_time + lubridate::hours(12) - lubridate::days(1)
 
-    # Update the original dataframe with the adjusted subsets
     df[df$new_variable == "afternoon" &
-         format(df$date_time, "%H:%M:%S") >= "01:00:00" &
-         format(df$date_time, "%H:%M:%S") <= "11:59:59", ] <- subset_afternoon
+      format(df$date_time, "%H:%M:%S") >= "01:00:00" &
+      format(df$date_time, "%H:%M:%S") <= "11:59:59", ] <- subset_afternoon
     df[df$new_variable == "morning" &
-         format(df$date_time, "%H:%M:%S") >= "12:00:00" &
-         format(df$date_time, "%H:%M:%S") <= "12:59:59", ] <- subset_morning
+      format(df$date_time, "%H:%M:%S") >= "12:00:00" &
+      format(df$date_time, "%H:%M:%S") <= "12:59:59", ] <- subset_morning
 
-    # Clean up temporary variables
     rm(subset_afternoon, subset_morning)
-    df$new_variable <- NULL  # Remove the new_variable column
+    df$new_variable <- NULL
 
+    # Fix year mis-parsed as 00XX instead of 20XX in Chinese locale exports
+    df$date_time <- as.POSIXct(gsub("^00(\\d{2})", "20\\1", format(df$date_time)))
   } else {
-    # No action needed if date_time does not contain morning or afternoon indicators
+    # English locale export: 12-hour AM/PM or 24-hour clock, 2- or 4-digit year
+    df$date_time <- lubridate::parse_date_time(
+      df$date_time,
+      orders = c("mdy IMS p", "mdY IMS p", "mdy HMS", "mdY HMS"),
+      tz = "Asia/Taipei", quiet = TRUE
+    )
   }
+  df$date_time <- lubridate::force_tz(df$date_time, tzone = "Asia/Taipei")
 
-  # Convert 'do' and 'temp' columns to numeric
-  df$do <- as.numeric(df$do)
-  df$temp <- as.numeric(df$temp)
+  if (type == "do") {
+    df$do <- as.numeric(df$do)
+    df$temp <- as.numeric(df$temp)
 
-  # Extract time from date_time for further analysis
-  df$time <- format(df$date_time, "%H:%M:%S")
+    # Drop physically-impossible readings (sensor errors): a negative DO or
+    # water temperature is invalid, so exclude the whole reading before it can
+    # bias the 30-minute means or the downstream metabolism calculation.
+    df <- df[!is.na(df$do) & !is.na(df$temp) & df$do >= 0 & df$temp >= 0, ]
 
-  # Round date_time to the nearest 30 minutes
-  df$date_time <- as.factor(lubridate::ceiling_date(df$date_time, unit = "30 minutes"))
+    df$time <- format(df$date_time, "%H:%M:%S")
+    df$date_time <- as.factor(lubridate::ceiling_date(df$date_time, unit = "30 minutes"))
 
-  # Aggregate data by date_time, calculating the mean for 'do' and 'temp'
-  tidy_df <- stats::aggregate(cbind(do, temp) ~ date_time, df, function(x) mean(x, na.rm = TRUE))
+    tidy_df <- stats::aggregate(cbind(do, temp) ~ date_time, df, function(x) mean(x, na.rm = TRUE))
+    tidy_df <- dplyr::arrange(tidy_df, date_time)
 
-  # Arrange the tidy dataframe by date_time
-  tidy_df <- dplyr::arrange(tidy_df, date_time)
-
-  # Convert date_time back to character and then to POSIXct format
-  tidy_df$date_time <- as.character(tidy_df$date_time)
-  tidy_df$date_time <- as.POSIXct(tidy_df$date_time, format = "%Y-%m-%d %H:%M:%S")
-
-  # Set the timezone to Asia/Taipei
-  tidy_df$date_time <- lubridate::force_tz(tidy_df$date_time, tzone = "Asia/Taipei")
-
-  # Add the no_hobo parameter to the tidy dataframe
-  tidy_df$no_hobo <- no_hobo
-
-  # Return the cleaned and aggregated dataframe
-  return(tidy_df)
+    tidy_df$date_time <- as.POSIXct(as.character(tidy_df$date_time), format = "%Y-%m-%d %H:%M:%S")
+    tidy_df$date_time <- lubridate::force_tz(tidy_df$date_time, tzone = "Asia/Taipei")
+    tidy_df$no_hobo <- no_hobo
+    return(tidy_df)
+  } else {
+    df$air_temp <- as.numeric(df$air_temp)
+    df$rh <- as.numeric(df$rh)
+    df$no_hobo <- no_hobo
+    return(df[, c("date_time", "air_temp", "rh", "no_hobo")])
+  }
 }
 
 
@@ -122,25 +125,24 @@ process_hobo <- function(file_path, no_hobo) {
 #' @param date Date of the daily weather data in yyyy-mm-dd format.
 #' @param zone Code for the region of the weather station.
 #' @return A dataframe.
-#'@examples
+#' @examples
 #' weather_data_path <- system.file("extdata", "ex_weather.csv", package = "aelab")
 #' df <- process_weather(weather_data_path, "2024-01-01", "site_A")
 #' @export
 
 process_weather <- function(file_path, date, zone) {
-
   # This function processes a CSV file downloaded with a specific format
   # Read the CSV file into a dataframe
   df <- readr::read_csv(file_path)
 
   # Identify the columns for hours, pressure (hPa), and wind speed (m/s)
-  hours <- grep("\u89c0\u6e2c\u6642\u9593", names(df), ignore.case = F)  # "觀測時間"
-  pressure_hpa <- grep("\u6e2c\u7ad9\u6c23", names(df), ignore.case = F)  # "測站氣"
-  wind_speed <- grep("\u98a8\u901f", names(df), ignore.case = F)  # "風速"
+  hours <- grep("\u89c0\u6e2c\u6642\u9593", names(df), ignore.case = F) # "\u89c0\u6e2c\u6642\u9593"
+  pressure_hpa <- grep("\u6e2c\u7ad9\u6c23", names(df), ignore.case = F) # "\u6e2c\u7ad9\u6c23"
+  wind_speed <- grep("\u98a8\u901f", names(df), ignore.case = F) # "\u98a8\u901f"
 
   # Duplicate the dataframe and remove unnecessary rows and columns
-  df <- rbind(df, df)  # Duplicate the dataframe
-  df <- df[-c(1, 26), c(hours, pressure_hpa, wind_speed)]  # Remove the first row and the 26th row, keep relevant columns
+  df <- rbind(df, df) # Duplicate the dataframe
+  df <- df[-c(1, 26), c(hours, pressure_hpa, wind_speed)] # Remove the first row and the 26th row, keep relevant columns
 
   # Rename the columns for clarity
   colnames(df) <- c("hours", "pressure_hpa", "wind_ms")
@@ -170,7 +172,7 @@ process_weather <- function(file_path, date, zone) {
       seq(
         from = as.POSIXct("00:30:00", format = "%H:%M:%S", tz = "Asia/Taipei"),
         by = "30 min",
-        length.out = nrow(df)  # Length matches the number of rows in df
+        length.out = nrow(df) # Length matches the number of rows in df
       ),
       format = "%H:%M:%S"
     )
@@ -183,8 +185,8 @@ process_weather <- function(file_path, date, zone) {
 
     # Combine date and time into a single datetime column
     df$date_time <- as.POSIXlt(paste(date, time_sequence), format = "%Y-%m-%d %H:%M:%S", tz = "Asia/Taipei")
-    df$date_time <- as.POSIXct(df$date_time)  # Convert to POSIXct for easier manipulation
-    df$date_time <- lubridate::force_tz(df$date_time, tzone = "Asia/Taipei")  # Ensure timezone is set correctly
+    df$date_time <- as.POSIXct(df$date_time) # Convert to POSIXct for easier manipulation
+    df$date_time <- lubridate::force_tz(df$date_time, tzone = "Asia/Taipei") # Ensure timezone is set correctly
 
     # Adjust the last entry's date_time to the next day
     new_date <- lubridate::as_datetime(df$date_time[48])
@@ -194,7 +196,7 @@ process_weather <- function(file_path, date, zone) {
     df$date <- NULL
     df$time <- NULL
     df$hours <- NULL
-    df$zone <- zone  # Assign the zone parameter to the dataframe
+    df$zone <- zone # Assign the zone parameter to the dataframe
 
     # Convert the dataframe to a standard data frame format and return it
     return(as.data.frame(df))
@@ -218,7 +220,6 @@ process_weather <- function(file_path, date, zone) {
 #' @export
 
 process_info <- function(file_path) {
-
   # Read the Excel file into a dataframe
   info <- readxl::read_excel(file_path)
 
@@ -246,7 +247,6 @@ process_info <- function(file_path) {
 #' @export
 
 plot_hobo <- function(df) {
-
   # Create a scatter plot using ggplot2
   ggplot2::ggplot(df, aes(x = date_time, y = do)) +
     geom_point(size = 1) +
@@ -265,7 +265,6 @@ plot_hobo <- function(df) {
 #' @export
 
 calculate_do <- function(df) {
-
   # Calculate various metrics related to dissolved oxygen and ecosystem productivity
   df <- df |>
     dplyr::mutate(
@@ -284,10 +283,10 @@ calculate_do <- function(df) {
       temp_k = temp + 273.15,
 
       # Calculate the concentration of oxygen (c_o2) using the temperature and salinity
-      c_o2 = -173.4292 + 249.6336 * (100/temp_k) +
-        143.3483 * log(temp_k/100) -
-        21.8492 * (temp_k/100) +
-        salinity * (-0.033096 + 0.014259 * (temp_k/100) - 0.0017 * (temp_k/100)^2),
+      c_o2 = -173.4292 + 249.6336 * (100 / temp_k) +
+        143.3483 * log(temp_k / 100) -
+        21.8492 * (temp_k / 100) +
+        salinity * (-0.033096 + 0.014259 * (temp_k / 100) - 0.0017 * (temp_k / 100)^2),
 
       # Calculate oxygen saturation based on concentration
       o2_saturation = exp(c_o2) * 1.423,
@@ -296,7 +295,7 @@ calculate_do <- function(df) {
       cor_o2_saturation_pressure = o2_saturation * (pressure_hpa * 0.0987 - 0.0112) / 100,
 
       # Calculate the rate of change in dissolved oxygen (DO)
-      rate_do_change = (c(NA, diff(do))) * 2,  # Multiply by 2 to adjust for the time interval
+      rate_do_change = (c(NA, diff(do))) * 2, # Multiply by 2 to adjust for the time interval
 
       # Calculate Schmidt number (sc) based on temperature
       sc = 0.0476 * temp^3 + 3.7818 * temp^2 - 120.1 * temp + 1800.6,
@@ -334,12 +333,13 @@ calculate_do <- function(df) {
 
   # Calculate total respiration and gross primary production (GPP)
   tidy_do <- tidy_do |>
-    dplyr::mutate(r_daytime = r_hr * daylight_hr,
-                  r_day = r_hr * 24,  # Total respiration over 24 hours
-                  gpp = nep_daytime - r_daytime,  # Gross primary production
-                  nep = gpp + r_day  # Net ecosystem production
+    dplyr::mutate(
+      r_daytime = r_hr * daylight_hr,
+      r_day = r_hr * 24, # Total respiration over 24 hours
+      gpp = nep_daytime - r_daytime, # Gross primary production
+      nep = gpp + r_day # Net ecosystem production
     ) |>
-    dplyr::select(site, no_hobo, date, r_day, gpp, nep)  # Select relevant columns for output
+    dplyr::select(site, no_hobo, date, r_day, gpp, nep) # Select relevant columns for output
 
   # Return the tidy dataframe with calculated metrics
   return(tidy_do)
@@ -353,16 +353,16 @@ calculate_do <- function(df) {
 #' @param end_date Date of the daily weather data in yyyy-mm-dd format.
 #' @param zone Code for the region of the weather station.
 #' @return A dataframe.
-#'@examples
+#' @examples
 #' weather_data_path <- system.file("extdata", package = "aelab")
 #' modified_data_path <- paste0(weather_data_path, "/ex_")
 #' df <- combine_weather(modified_data_path,
-#' start_date = "2024-01-01",
-#' end_date = "2024-01-02", "site_A")
+#'   start_date = "2024-01-01",
+#'   end_date = "2024-01-02", "site_A"
+#' )
 #' @export
 
 combine_weather <- function(file_path, start_date, end_date, zone) {
-
   # Generate a sequence of dates from start_date to end_date
   dates <- as.character(seq(as.Date(start_date), as.Date(end_date), by = "day"))
 
@@ -399,7 +399,6 @@ combine_weather <- function(file_path, start_date, end_date, zone) {
 #' @export
 
 combine_hobo <- function(file_path, file_prefix = "no.") {
-
   # List all files in the specified directory that match the given prefix
   file_names <- list.files(file_path, pattern = paste0("^", file_prefix))
 
@@ -426,7 +425,7 @@ combine_hobo <- function(file_path, file_prefix = "no.") {
 #'   Taiwan Central Weather Administration station. Column selection is done via
 #'   regex so minor header changes are handled gracefully.
 #' @param file_path Path to the monthly CSV file.
-#' @param month Month number (1–12) covered by the file.
+#' @param month Month number (1-12) covered by the file.
 #' @param year Four-digit year. Default 2024.
 #' @param zone Character label for the weather station / region.
 #' @return A data frame with columns \code{day}, \code{pressure_hpa},
@@ -434,8 +433,10 @@ combine_hobo <- function(file_path, file_prefix = "no.") {
 #'   \code{daylight_hr}, \code{radiation}, \code{date}, and \code{zone}.
 #' @examples
 #' \dontrun{
-#' df <- process_weather_month("path/to/2024-01.csv", month = 1, year = 2024,
-#'                             zone = "site_A")
+#' df <- process_weather_month("path/to/2024-01.csv",
+#'   month = 1, year = 2024,
+#'   zone = "site_A"
+#' )
 #' }
 #' @importFrom readr read_csv
 #' @importFrom dplyr mutate across where
@@ -444,14 +445,14 @@ process_weather_month <- function(file_path, month, year = 2024, zone) {
   df <- readr::read_csv(file_path, show_col_types = FALSE)
 
   regex_patterns <- c(
-    day              = "^\u89c0\u6e2c\u6642\u9593",   # 觀測時間
-    pressure_hpa     = "^\u6e2c\u7ad9\u6c23\u58d3",  # 測站氣壓
-    temp             = "^\u6c23\u6eab",               # 氣溫
-    humidity_percent = "^\u76f8\u5c0d\u6fd5\u5ea6",  # 相對溼度
-    wind_ms          = "^\u98a8\u901f",               # 風速
-    rain_mm          = "^\u964d\u6c34\u91cf",         # 降水量
-    daylight_hr      = "^\u65e5\u7167\u6642\u6578",   # 日照時數
-    radiation        = "^\u5168\u5929\u7a7a\u65e5\u5c04\u91cf" # 全天空日射量
+    day              = "^\u89c0\u6e2c\u6642\u9593", # \u89c0\u6e2c\u6642\u9593
+    pressure_hpa     = "^\u6e2c\u7ad9\u6c23\u58d3", # \u6e2c\u7ad9\u6c23\u58d3
+    temp             = "^\u6c23\u6eab", # \u6c23\u6eab
+    humidity_percent = "^\u76f8\u5c0d\u6fd5\u5ea6", # \u76f8\u5c0d\u6ebc\u5ea6
+    wind_ms          = "^\u98a8\u901f", # \u98a8\u901f
+    rain_mm          = "^\u964d\u6c34\u91cf", # \u964d\u6c34\u91cf
+    daylight_hr      = "^\u65e5\u7167\u6642\u6578", # \u65e5\u7167\u6642\u6578
+    radiation        = "^\u5168\u5929\u7a7a\u65e5\u5c04\u91cf" # \u5168\u5929\u7a7a\u65e5\u5c04\u91cf
   )
 
   selected_cols <- sapply(regex_patterns, function(pattern) {
@@ -485,7 +486,7 @@ process_weather_month <- function(file_path, month, year = 2024, zone) {
 #'   \code{<file_path><year>-0<month>.csv} (e.g. \code{2024-01.csv}).
 #' @param file_path Path prefix (directory + filename prefix before the date
 #'   portion, e.g. \code{"data/weather/"}).
-#' @param start_month First month to import (1–9; two-digit months not yet
+#' @param start_month First month to import (1-9; two-digit months not yet
 #'   supported).
 #' @param end_month Last month to import.
 #' @param year Four-digit year. Default 2024.
@@ -493,8 +494,10 @@ process_weather_month <- function(file_path, month, year = 2024, zone) {
 #' @return A combined data frame produced by \code{\link{process_weather_month}}.
 #' @examples
 #' \dontrun{
-#' df <- combine_weather_month("data/weather/", start_month = 1,
-#'                             end_month = 6, year = 2024, zone = "site_A")
+#' df <- combine_weather_month("data/weather/",
+#'   start_month = 1,
+#'   end_month = 6, year = 2024, zone = "site_A"
+#' )
 #' }
 #' @importFrom dplyr bind_rows
 #' @importFrom purrr map_dfr
@@ -507,4 +510,256 @@ combine_weather_month <- function(file_path, start_month, end_month,
     file_name <- paste0(file_path, year, "-0", month, ".csv")
     process_weather_month(file_name, month, year = year, zone = zone)
   })
+}
+
+
+#' @title process_weather_mh
+#' @description Import and tidy an hourly weather report in the CWA "MH"
+#'   (Multifield Hourly) text format, as bulk-downloaded from the CODiS portal
+#'   (\code{LotsDataReports.txt}). The file is fixed-/space-delimited with a
+#'   \code{'#'} column-title row listing element codes (e.g. \code{PS01},
+#'   \code{WD01}) and \code{'*'} comment rows. One file may contain multiple
+#'   stations and a full month of hourly data.
+#' @details Element codes are renamed as: \code{PS01} -> \code{pressure_hpa},
+#'   \code{WD01} -> \code{wind_ms}, \code{TX01} -> \code{air_temp},
+#'   \code{RH01} -> \code{humidity}, \code{WD02} -> \code{wind_dir},
+#'   \code{PP01} -> \code{rain_mm}. Only the codes present in the file are
+#'   returned. CWA missing-value codes (large negatives, e.g. -9991) are set to
+#'   \code{NA}. The timestamp \code{yyyymmddhh} uses hours 01-24, where hour 24
+#'   denotes 00:00 of the following day.
+#' @param file_path Path to the MH-format \code{.txt} file.
+#' @param station_id Optional character vector of station codes (e.g.
+#'   \code{"C0R660"}) to keep. Default \code{NULL} keeps all stations.
+#' @param expand_30min If \code{TRUE} (default), each hourly value is expanded to
+#'   the two 30-minute marks (H-1):30 and H:00, matching
+#'   \code{\link{process_weather}} so it merges with 30-minute HOBO data. If
+#'   \code{FALSE}, hourly rows are returned unchanged.
+#' @param tz Time zone of the observations. Default \code{"Asia/Taipei"}.
+#' @return A data frame with columns \code{stno}, \code{date_time}, and the
+#'   renamed weather elements present in the file.
+#' @examples
+#' \dontrun{
+#' df <- process_weather_mh("LotsDataReports.txt", station_id = "C0R660")
+#' }
+#' @importFrom lubridate hours minutes force_tz
+#' @importFrom utils read.table
+#' @export
+
+process_weather_mh <- function(file_path, station_id = NULL,
+                               expand_30min = TRUE, tz = "Asia/Taipei") {
+  lines <- readLines(file_path, warn = FALSE)
+
+  # The column-title row begins with '#'; element codes are space-separated.
+  header_line <- lines[grepl("^#", lines)][1]
+  if (is.na(header_line)) stop("No '#' header row found; not an MH-format file.")
+  col_names <- strsplit(trimws(sub("^#", "", header_line)), "\\s+")[[1]]
+
+  # Data rows: anything not starting with '*' or '#', and non-blank.
+  data_lines <- lines[!grepl("^[*#]", lines) & trimws(lines) != ""]
+  df <- utils::read.table(
+    text = data_lines, col.names = col_names,
+    colClasses = "character", stringsAsFactors = FALSE,
+    fill = TRUE
+  )
+
+  if (!is.null(station_id)) {
+    df <- df[df$stno %in% station_id, , drop = FALSE]
+    if (nrow(df) == 0) {
+      stop("No rows for station_id = ", paste(station_id, collapse = ", "))
+    }
+  }
+
+  # MH element code -> friendly name (only those we use downstream are renamed).
+  code_map <- c(
+    PS01 = "pressure_hpa", WD01 = "wind_ms", TX01 = "air_temp",
+    RH01 = "humidity", WD02 = "wind_dir", PP01 = "rain_mm"
+  )
+
+  # Coerce numerics; CWA missing-value codes are large negatives (-999x).
+  to_num <- function(x) {
+    v <- suppressWarnings(as.numeric(x))
+    v[!is.na(v) & v <= -90] <- NA
+    v
+  }
+
+  # Parse yyyymmddhh; hour runs 01-24 where 24 == 00:00 of the next day.
+  ts <- df$yyyymmddhh
+  base_date <- as.POSIXct(
+    sprintf("%s-%s-%s", substr(ts, 1, 4), substr(ts, 5, 6), substr(ts, 7, 8)),
+    tz = tz
+  )
+  hh <- as.integer(substr(ts, 9, 10))
+  date_time <- base_date + lubridate::hours(hh)
+
+  out <- data.frame(
+    stno = df$stno, date_time = date_time,
+    stringsAsFactors = FALSE
+  )
+  for (code in intersect(names(code_map), col_names)) {
+    out[[code_map[[code]]]] <- to_num(df[[code]])
+  }
+
+  # Expand each hour H to the two 30-min marks (H-1):30 and H:00, matching
+  # process_weather()'s convention so it merges with 30-minute HOBO data.
+  if (expand_30min) {
+    half <- out
+    half$date_time <- half$date_time - lubridate::minutes(30)
+    out <- rbind(half, out)
+  }
+
+  out <- out[order(out$stno, out$date_time), , drop = FALSE]
+  out$date_time <- lubridate::force_tz(out$date_time, tzone = tz)
+  rownames(out) <- NULL
+  out
+}
+
+
+#' @title combine_weather_mh
+#' @description Batch-import and combine multiple CWA "MH" (Multifield Hourly)
+#'   weather reports. Hourly CODiS downloads are capped at a one-month range, so
+#'   a date span typically yields several \code{LotsDataReports.txt} files; this
+#'   reads them all and row-binds the result.
+#' @param file_paths Either a character vector of MH file paths, or a single
+#'   directory path (all \code{.txt} files within are read, recursively).
+#' @param station_id Optional character vector of station codes to keep. Passed
+#'   to \code{\link{process_weather_mh}}.
+#' @param expand_30min Passed to \code{\link{process_weather_mh}}. Default
+#'   \code{TRUE}.
+#' @param tz Time zone. Default \code{"Asia/Taipei"}.
+#' @return A combined data frame, de-duplicated and ordered by station and time.
+#' @examples
+#' \dontrun{
+#' df <- combine_weather_mh("data/raw/sw_mono_do/weather_mh",
+#'   station_id = c("C0R660", "C0R850")
+#' )
+#' }
+#' @importFrom purrr map_dfr
+#' @export
+
+combine_weather_mh <- function(file_paths, station_id = NULL,
+                               expand_30min = TRUE, tz = "Asia/Taipei") {
+  if (length(file_paths) == 1 && dir.exists(file_paths)) {
+    file_paths <- list.files(file_paths,
+      pattern = "\\.txt$",
+      full.names = TRUE, recursive = TRUE
+    )
+  }
+  if (length(file_paths) == 0) stop("No MH .txt files found.")
+
+  out <- purrr::map_dfr(file_paths, function(f) {
+    tryCatch(
+      process_weather_mh(f,
+        station_id = station_id,
+        expand_30min = expand_30min, tz = tz
+      ),
+      error = function(e) {
+        warning("Skipping ", basename(f), ": ", conditionMessage(e))
+        NULL
+      }
+    )
+  })
+
+  out <- out[!duplicated(out[c("stno", "date_time")]), , drop = FALSE]
+  out <- out[order(out$stno, out$date_time), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+
+#' @title filter_complete_days
+#' @description Keep only the calendar days that have (near-)complete diel
+#'   coverage, per logger. A day qualifies when the number of distinct
+#'   time-of-day slots present reaches \code{min_slots}. This replaces the manual
+#'   inspection of which deployment days run a full 00:00-24:00, so daily DO
+#'   metabolism is computed only from complete days.
+#' @param df A data frame of HOBO readings, e.g. from \code{\link{process_hobo}}
+#'   or \code{\link{combine_hobo}}, containing a POSIXct time column.
+#' @param group_cols Character vector of grouping columns identifying one logger
+#'   deployment, default \code{"no_hobo"}.
+#' @param time_col Name of the POSIXct time column. Default \code{"date_time"}.
+#' @param min_slots Minimum number of distinct 30-minute slots a day must have to
+#'   count as complete. Default \code{44} (of 48; allows minor gaps).
+#' @param tz Time zone used to derive the calendar date. Default
+#'   \code{"Asia/Taipei"}.
+#' @param summary_only If \code{TRUE}, return a per-day summary
+#'   (\code{group_cols}, \code{date}, \code{n_slots}, \code{complete}) instead of
+#'   the filtered readings. Useful for inspecting coverage. Default \code{FALSE}.
+#' @return Either the input rows restricted to complete days (default), or a
+#'   coverage summary when \code{summary_only = TRUE}.
+#' @examples
+#' \dontrun{
+#' hobo <- combine_hobo("data/raw/sw_mono_do/csv/FL_T1")
+#' filter_complete_days(hobo, summary_only = TRUE) # inspect coverage
+#' clean <- filter_complete_days(hobo) # keep complete days
+#' }
+#' @importFrom dplyr mutate summarise filter semi_join n_distinct all_of
+#' @export
+
+filter_complete_days <- function(df, group_cols = "no_hobo",
+                                 time_col = "date_time", min_slots = 44L,
+                                 tz = "Asia/Taipei", summary_only = FALSE) {
+  if (!time_col %in% names(df)) stop("Column '", time_col, "' not found.")
+  n_slots <- complete <- slot_id <- NULL
+
+  d <- dplyr::mutate(
+    df,
+    date = as.Date(.data[[time_col]], tz = tz),
+    slot_id = format(.data[[time_col]], "%H:%M")
+  )
+
+  summ <- dplyr::summarise(
+    d,
+    n_slots = dplyr::n_distinct(slot_id),
+    .by = dplyr::all_of(c(group_cols, "date"))
+  )
+  summ <- dplyr::mutate(summ, complete = n_slots >= min_slots)
+
+  if (summary_only) {
+    return(summ)
+  }
+
+  keep <- dplyr::filter(summ, complete)
+  out <- dplyr::semi_join(d, keep, by = c(group_cols, "date"))
+  out$slot_id <- NULL
+  out
+}
+
+
+#' @title add_sun_times
+#' @description Attach per-day sunrise and sunset times to a data frame of
+#'   readings, computed from a site's coordinates with the \pkg{suncalc}
+#'   package. Replaces the manual lookup of sunrise/sunset for each deployment
+#'   date; the resulting \code{sunrise}/\code{sunset} columns are consumed by
+#'   \code{\link{calculate_do}}.
+#' @param df A data frame containing a POSIXct time column.
+#' @param lat,lon Site latitude and longitude in decimal degrees (length 1).
+#' @param time_col Name of the POSIXct time column. Default \code{"date_time"}.
+#' @param tz Time zone for the returned sun times. Default \code{"Asia/Taipei"}.
+#' @return \code{df} with two added POSIXct columns, \code{sunrise} and
+#'   \code{sunset}, matched to each row's calendar date.
+#' @examples
+#' \dontrun{
+#' df <- add_sun_times(df, lat = 22.3900, lon = 120.5777)
+#' }
+#' @export
+
+add_sun_times <- function(df, lat, lon, time_col = "date_time",
+                          tz = "Asia/Taipei") {
+  if (!requireNamespace("suncalc", quietly = TRUE)) {
+    stop(
+      "Package 'suncalc' is required; install it with ",
+      "install.packages('suncalc')."
+    )
+  }
+  if (!time_col %in% names(df)) stop("Column '", time_col, "' not found.")
+
+  dates <- as.Date(df[[time_col]], tz = tz)
+  st <- suncalc::getSunlightTimes(
+    date = sort(unique(dates)), lat = lat, lon = lon,
+    keep = c("sunrise", "sunset"), tz = tz
+  )
+  idx <- match(dates, st$date)
+  df$sunrise <- st$sunrise[idx]
+  df$sunset <- st$sunset[idx]
+  df
 }

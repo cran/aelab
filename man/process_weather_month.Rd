@@ -9,7 +9,7 @@ process_weather_month(file_path, month, year = 2024, zone)
 \arguments{
 \item{file_path}{Path to the monthly CSV file.}
 
-\item{month}{Month number (1–12) covered by the file.}
+\item{month}{Month number (1-12) covered by the file.}
 
 \item{year}{Four-digit year. Default 2024.}
 
@@ -27,7 +27,9 @@ Import and tidy a monthly weather CSV file downloaded from a
 }
 \examples{
 \dontrun{
-df <- process_weather_month("path/to/2024-01.csv", month = 1, year = 2024,
-                            zone = "site_A")
+df <- process_weather_month("path/to/2024-01.csv",
+  month = 1, year = 2024,
+  zone = "site_A"
+)
 }
 }

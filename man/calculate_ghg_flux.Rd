@@ -9,33 +9,70 @@ calculate_ghg_flux(
   slope = "slope",
   area = "area",
   volume = "volume",
-  temp = "temp"
+  temp = "temp",
+  conc_unit = c("ppm", "ppb"),
+  pressure = NULL,
+  h2o = NULL
 )
 }
 \arguments{
 \item{data}{A data frame containing relevant data with columns for slope, area, volume, and temperature.}
 
-\item{slope}{Name of the column in `data` that contains the slope values of the GHG concentration change (in ppm/s).}
+\item{slope}{Name of the column in `data` that contains the slope values of the GHG concentration change
+(in ppm/s, or ppb/s with \code{conc_unit = "ppb"}).}
 
 \item{area}{Name of the column in `data` that contains the values of the area of the chamber (in square meter).}
 
 \item{volume}{Name of the column in `data` that contains values of the volume of the chamber (in litre).}
 
 \item{temp}{Name of the column in `data` that contains values of the temperature of the gas (in Celsius).}
+
+\item{conc_unit}{Unit of the concentration the slopes were fitted to: \code{"ppm"} (default) or
+\code{"ppb"}. LI-COR CH4 and N2O from \code{tidy_ghg_analyzer()} are in ppb; \code{"ppb"} slopes
+are divided by 1000 so the flux stays in mmol m-2 h-1. When \code{data} has a
+\code{slope_unit} column (from \code{calculate_regression()} on \code{tidy_ghg_analyzer()}
+data), it is used for each row and \code{conc_unit} only fills rows where it is \code{NA};
+a \code{conc_unit} given explicitly that contradicts it is an error.}
+
+\item{pressure}{Optional name of a column with air pressure (kPa). \code{NULL} (default) uses
+101.325 kPa (1 atm).}
+
+\item{h2o}{Optional name of a column with water vapour (ppm), e.g. \code{h2o_start} from
+\code{calculate_regression()}. \code{NULL} (default) treats the air as dry. The flux uses the
+moles of dry air, V P (1 - H2O) / (R T A), as goFlux's \code{flux.term()} (Rheault et al.
+2024), because LI-7810/7820 report dry mole fractions (LI-COR output tables).}
 }
 \value{
-A list containing the calculated flux and its unit.
+\code{data} with \code{flux} and \code{unit} added, and \code{flux_se} when \code{data} has
+  \code{slope_se} (the SE of \code{slope} from \code{calculate_regression()}, converted like the slope). When \code{data} has
+  \code{slope_diffusion} and \code{slope_ebullition} (from
+  \code{calculate_regression(bubble_detection = TRUE)}), \code{flux_diffusion} and
+  \code{flux_ebullition} are added too (and \code{flux_diffusion_se} from
+  \code{slope_diffusion_se});
+  \code{flux} is then the total CH4 flux, because
+  \code{slope} holds the total slope for closures with a bubble.
 }
 \description{
 Calculate the greenhouse gas (GHG) flux based on input parameters from a data frame.
 }
+\details{
+When \code{data} has \code{review_needed} (from \code{calculate_regression(bubble_detection = TRUE)})
+  and some of those rows have no decision (\code{ch4_decision} is \code{"unreviewed"} or missing, see
+  \code{\link{apply_ch4_review}}), a warning gives their number; the flux is still calculated for them
+  from the unreviewed split.
+}
 \examples{
 data <- data.frame(
-  slope = c(1.2, 1.5, 1.1),
-  area = c(100, 150, 120),
+  slope = c(0.05, 0.08, 0.06),
+  area = c(0.10, 0.15, 0.12),
   volume = c(10, 15, 12),
   temp = c(25, 30, 22)
 )
 results <- calculate_ghg_flux(data)
 print(results)
+}
+\references{
+Rheault, K., Christiansen, J. R., & Larsen, K. S. (2024). goFlux: A user-friendly way to
+calculate GHG fluxes yourself, regardless of user experience. \emph{Journal of Open Source
+Software}, 9(96), 6393. \doi{10.21105/joss.06393}
 }
